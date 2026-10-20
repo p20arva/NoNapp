@@ -7,7 +7,6 @@ namespace NoNapp.Poc;
 public sealed class ProcessWatcher : IDisposable
 {
     private readonly TaskRegistry _registry;
-    private readonly ManagementEventWatcher _started = new(new WqlEventQuery("SELECT * FROM Win32_ProcessStartTrace"));
     private readonly ConcurrentDictionary<TaskKey, Process> _observed = new();
     private readonly PeriodicTimer _reconcileTimer = new(TimeSpan.FromSeconds(2));
     private readonly CancellationTokenSource _cts = new();
@@ -16,18 +15,24 @@ public sealed class ProcessWatcher : IDisposable
     public ProcessWatcher(TaskRegistry registry) => _registry = registry;
     public void Start()
     {
-        _started.EventArrived += (_, e) =>
+        if (Volatile.Read(ref _disposed) != 0)
+            throw new ObjectDisposedException(nameof(ProcessWatcher));
+        // Read-only Win32_Process queries do not require a privileged
+        // Win32_ProcessStartTrace event subscription. They are still subject
+        // to the local WMI namespace's permissions.
+        try { ScanExisting(); }
+        catch (ManagementException ex) when (ex.ErrorCode == ManagementStatus.AccessDenied)
         {
-            if (e.NewEvent.Properties["ProcessID"]?.Value is { } value)
-                Inspect(Convert.ToInt32(value));
-        };
-        _started.Start();
-        try
-        {
-            ScanExisting();
-            _reconciler = Task.Run(ReconcileAsync);
+            throw new InvalidOperationException(
+                "Read-only Win32_Process enumeration was denied. Check local WMI permissions.", ex);
         }
-        catch { _started.Stop(); throw; }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new InvalidOperationException(
+                "Read-only Win32_Process enumeration was denied. Check local WMI permissions.", ex);
+        }
+        Console.WriteLine("[watcher] Read-only process polling active (2s); no admin-only event subscription.");
+        _reconciler = Task.Run(ReconcileAsync);
     }
     private void ScanExisting()
     {
@@ -71,7 +76,7 @@ public sealed class ProcessWatcher : IDisposable
             }
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
-            or System.ComponentModel.Win32Exception or ManagementException) { }
+            or System.ComponentModel.Win32Exception or ManagementException or ObjectDisposedException or UnauthorizedAccessException) { }
     }
     private void End(TaskKey key)
     {
@@ -87,10 +92,22 @@ public sealed class ProcessWatcher : IDisposable
     {
         try
         {
+            bool warned = false;
             while (await _reconcileTimer.WaitForNextTickAsync(_cts.Token))
+            {
+                try
+                {
+                    ScanExisting();
+                    if (warned) { Console.WriteLine("[watcher] Process enumeration restored."); warned = false; }
+                }
+                catch (Exception ex) when (ex is ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+                {
+                    if (!warned) { Console.Error.WriteLine($"[watcher] Enumeration unavailable: {ex.Message}"); warned = true; }
+                }
                 foreach (var item in _observed)
                     try { if (item.Value.HasExited) End(item.Key); }
-                    catch (InvalidOperationException) { End(item.Key); }
+                    catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { End(item.Key); }
+            }
         }
         catch (OperationCanceledException) { }
     }
@@ -98,8 +115,6 @@ public sealed class ProcessWatcher : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _cts.Cancel();
-        try { _started.Stop(); } catch (InvalidOperationException) { }
-        _started.Dispose();
         _reconcileTimer.Dispose();
         try { _reconciler?.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         foreach (var key in _observed.Keys) End(key);
