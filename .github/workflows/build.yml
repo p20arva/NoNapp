@@ -1,0 +1,18 @@
+name: Windows PoC checks
+on:
+  push:
+  pull_request:
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build src/NoNapp.Poc/NoNapp.Poc.csproj --configuration Release
+      - name: Unit checks
+        run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj --configuration Release
