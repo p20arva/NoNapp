@@ -1,12 +1,11 @@
 # NoNapp experimental Windows verification
 
-> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent. The *native sleep request* was manually observed on Windows in a prior Phase 2 ZIP build, but automatic detection and the current GitHub source remain unverified.
+> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent. Basic native request acquisition **and live automatic task recognition** have now been observed on Windows, but release verification after the final task and broader launch paths remain incomplete.
 
 ## Prerequisites
 - Windows 10 or 11, .NET 10 SDK.
-- Open a **standard (non-elevated) PowerShell** in a checkout of `https://github.com/p20arva/NoNapp` (not the separate Phase 2 ZIP directory).
-- **Run `powercfg /requests` only in a separate elevated (Administrator) PowerShell/Terminal.** On this Windows installation, a normal PowerShell prints `This command requires administrator privileges and must be executed from an elevated command prompt.` This is a permission requirement of the diagnostic command—not a NoNapp failure or a reason to run the NoNapp watcher as Administrator.
-- To open an elevated window: Win+X → Terminal (Admin), then `powercfg /requests`.
+- Open **standard non-elevated PowerShell** in a checkout of `https://github.com/p20arva/NoNapp`.
+- Run `powercfg /requests` only in a separate **Administrator** PowerShell (Win+X → Terminal Admin); on this user's machine it rejects non-elevated execution. NoNapp watcher itself runs without administrator rights.
 
 ```powershell
 dotnet build .\src\NoNapp.Poc\NoNapp.Poc.csproj -c Release
@@ -15,26 +14,42 @@ dotnet run --project .\tests\NoNapp.Tests\NoNapp.Tests.csproj -c Release
 
 ## P01: Native power request
 
-In one PowerShell window run:
+Normal shell:
 
 ```powershell
 dotnet run --project .\src\NoNapp.Poc -- hold 90
 ```
 
-In a separate **Administrator** PowerShell run `powercfg /requests`. Verify a NoNapp request under SYSTEM while held, **no** NoNapp request after completion or Ctrl+C. DISPLAY must not be held by NoNapp.
+Administrator shell: `powercfg /requests`, first during hold then **after it completes**. Expect `SYSTEM` NoNapp during and `SYSTEM: None` (absent other apps' requests) afterward; `DISPLAY` should stay None from NoNapp.
 
-**Previous observation (2026-10-20):** User ran the original Phase 2 PoC ZIP with .NET SDK 10.0.402. During `hold 90`, SYSTEM listed `NoNapp.Poc.exe` with reason `NoNapp PoC: a recognized task is running`; DISPLAY was `None`. The console later reported release. An independent after-exit `powercfg /requests` result is not yet recorded. The GitHub source has differences from this ZIP: repeat P01 from this checkout.
+**Observed (2026-10-20):** original Phase 2 ZIP binary showed NoNapp PoC reason under SYSTEM during hold; console reported release. Separate after-exit check is not documented.
 
-## P03: BAT launched by double-click
+## P02: Automatic discovery via normal-user watcher
 
-Start `dotnet run --project .\src\NoNapp.Poc -- watch`. Double-click `examples\test-long.bat` in Explorer, or a Windows shortcut pointing to this BAT. Use `powercfg /requests` from an **elevated Administrator PowerShell** while running and after it exits. Keep the watcher and BAT at normal user privileges.
+Normal shell #1:
 
-Record:
-1. Whether `[start] batch` appears in the watcher console.
-2. Whether SYSTEM contains a NoNapp request during BAT execution.
-3. Whether both watcher count and SYSTEM request return to idle after BAT finishes.
-4. Whether two simultaneous BAT windows keep one SYSTEM request until both finish.
+```powershell
+dotnet run --project .\src\NoNapp.Poc -- watch
+```
+
+Normal shell #2, from repository root:
+
+```powershell
+cmd /c ".\examples\test-long.bat"
+```
+
+Elevated shell #3: run `powercfg /requests` while the BAT is executing, **then run it again after the watcher prints `[end] ... active=0` and no other recognized jobs are running.** Capture both. If other jobs start immediately, run only the BAT test with other Python jobs paused.
+
+**Observed (2026-10-20):** watcher reported `[start] batch` / `[end]`, plus six Python script start/end pairs. Elevated `powercfg /requests` changed from `SYSTEM: None` to `SYSTEM` NoNapp process request while work was active; `DISPLAY: None`. No unequivocal power-request **post-final-exit** snapshot was supplied. This observation confirms working recognition/power-request acquisition, not every BAT launch method or release behavior.
+
+## P03: Double-click BAT and Windows shortcut
+
+Repeat P02 with `examples\test-long.bat` launched from Explorer by double-click, then through a `.lnk` pointing to the BAT. Confirm `[start] batch` and SYSTEM during, then `active=0` and `SYSTEM: None` afterward.
+
+## P04: Two overlapping tasks
+
+Run two copies of `examples\test-long.bat` at staggered times while watcher is active. SYSTEM should remain requested after the first ends and only disappear after both end; observe count returning to zero.
 
 ## Limits
 
-Detection is heuristic and may miss short-running processes. Interactive PowerShell/CMD commands are not yet covered by the watcher alone. Shortcuts are tracked only via recognized launched processes, not by monitoring .lnk files. No autostart or installer yet. Record Windows version, privileges, results and `powercfg /a`; never commit sensitive arguments.
+Read-only process polling every 2 seconds may miss short-running processes; permissions to inspect certain command lines can be restricted. Current watcher does **not** capture all interactive shell built-ins. A .lnk file itself is not a running process. No autostart, installer, or tray UI exists. Avoid sharing/logging sensitive command lines.
