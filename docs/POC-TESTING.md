@@ -1,10 +1,10 @@
 # NoNapp experimental Windows verification
 
-> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent and has not been hardware-verified.
+> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent. The *native sleep request* was manually observed on Windows in a prior Phase 2 ZIP build, but automatic detection and the current GitHub source remain unverified.
 
 ## Prerequisites
 - Windows 10 or 11, .NET 10 SDK.
-- Open PowerShell in the repository root.
+- Open PowerShell in a checkout of `https://github.com/p20arva/NoNapp` (not the separate Phase 2 ZIP directory).
 
 ```powershell
 dotnet build .\src\NoNapp.Poc\NoNapp.Poc.csproj -c Release
@@ -19,11 +19,19 @@ In one PowerShell window run:
 dotnet run --project .\src\NoNapp.Poc -- hold 90
 ```
 
-In another run `powercfg /requests`. Verify a NoNapp request under SYSTEM while held, no NoNapp request after completion or Ctrl+C. DISPLAY must not be held by NoNapp.
+In another run `powercfg /requests`. Verify a NoNapp request under SYSTEM while held, **no** NoNapp request after completion or Ctrl+C. DISPLAY must not be held by NoNapp.
+
+**Previous observation (2026-10-20):** User ran the original Phase 2 PoC ZIP with .NET SDK 10.0.402. During `hold 90`, SYSTEM listed `NoNapp.Poc.exe` with reason `NoNapp PoC: a recognized task is running`; DISPLAY was `None`. The console later reported release. An independent after-exit `powercfg /requests` result is not yet recorded. The GitHub source has differences from this ZIP: repeat P01 from this checkout.
 
 ## P03: BAT launched by double-click
 
-Start `dotnet run --project .\src\NoNapp.Poc -- watch`. Run a long-duration BAT using Explorer or a shortcut to the BAT. Use `powercfg /requests` while running and after it exits. Test two simultaneous tasks and termination of one.
+Start `dotnet run --project .\src\NoNapp.Poc -- watch`. Double-click `examples\test-long.bat` in Explorer, or a Windows shortcut pointing to this BAT. Use `powercfg /requests` while running and after it exits.
+
+Record:
+1. Whether `[start] batch` appears in the watcher console.
+2. Whether SYSTEM contains a NoNapp request during BAT execution.
+3. Whether both watcher count and SYSTEM request return to idle after BAT finishes.
+4. Whether two simultaneous BAT windows keep one SYSTEM request until both finish.
 
 ## Limits
 
