@@ -1,18 +1,28 @@
-name: Windows PoC checks
+name: Windows build and tests
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   windows:
     runs-on: windows-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Build
-        run: dotnet build src/NoNapp.Poc/NoNapp.Poc.csproj --configuration Release
-      - name: Unit checks
-        run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj --configuration Release
+      - name: Build prototype
+        run: dotnet build src/NoNapp.Poc/NoNapp.Poc.csproj -c Release
+      - name: Build background agent
+        run: dotnet build src/NoNapp.Agent/NoNapp.Agent.csproj -c Release
+      - name: Build CLI
+        run: dotnet build src/NoNapp.Cli/NoNapp.Cli.csproj -c Release
+      - name: Deterministic tests
+        run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj -c Release
+      - name: Publish self-contained executables
+        shell: pwsh
+        run: |
+          dotnet publish src/NoNapp.Agent/NoNapp.Agent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/agent
+          dotnet publish src/NoNapp.Cli/NoNapp.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/cli
+          if (!(Test-Path artifacts/agent/NoNapp.Agent.exe) -or !(Test-Path artifacts/cli/NoNapp.Cli.exe)) { throw "Missing published executables" }
