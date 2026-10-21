@@ -9,11 +9,12 @@ if (!firstInstance) return 0;
 
 try
 {
-    using var stop = new EventWaitHandle(false, EventResetMode.AutoReset, AgentControl.StopEventName);
     using var guard = new NativePowerGuard();
     var tasks = new TaskRegistry(guard);
     using var watcher = new ProcessWatcher(tasks);
     watcher.Start();
+    // Advertise readiness only after watcher initialization succeeds.
+    using var stop = new EventWaitHandle(false, EventResetMode.AutoReset, AgentControl.StopEventName);
 
     // This is a Windows-subsystem executable: no terminal window or admin token.
     // OS process termination closes the power request handle as a final fallback.
