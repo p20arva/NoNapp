@@ -1,6 +1,6 @@
 # NoNapp experimental Windows verification
 
-> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent. Basic native request acquisition **and live automatic task recognition** have now been observed on Windows, but release verification after the final task and broader launch paths remain incomplete.
+> Do not use this proof of concept to protect unattended critical work. It is not yet an installed agent. Native request acquisition, automatic BAT/Python recognition, and post-task release have now been observed on Windows. Double-click/shortcut and overlapping-job validations remain incomplete.
 
 ## Prerequisites
 - Windows 10 or 11, .NET 10 SDK.
@@ -40,7 +40,7 @@ cmd /c ".\examples\test-long.bat"
 
 Elevated shell #3: run `powercfg /requests` while the BAT is executing, **then run it again after the watcher prints `[end] ... active=0` and no other recognized jobs are running.** Capture both. If other jobs start immediately, run only the BAT test with other Python jobs paused.
 
-**Observed (2026-10-20):** watcher reported `[start] batch` / `[end]`, plus six Python script start/end pairs. Elevated `powercfg /requests` changed from `SYSTEM: None` to `SYSTEM` NoNapp process request while work was active; `DISPLAY: None`. No unequivocal power-request **post-final-exit** snapshot was supplied. This observation confirms working recognition/power-request acquisition, not every BAT launch method or release behavior.
+**Observed (2026-10-20):** watcher reported `[start] batch` / `[end]`, plus six Python script start/end pairs. Elevated `powercfg /requests` changed from `SYSTEM: None` to `SYSTEM` NoNapp process request while work was active; `DISPLAY: None`. A follow-up elevated PowerShell 7.6.7 check on 2026-10-21, performed after the watcher reported `active=0`, showed **`SYSTEM: None`** and **`DISPLAY: None`**. This supports request release, assuming the watcher remained running as instructed. This observation confirms working recognition, power-request acquisition and subsequent release in the tested scenario, not every BAT launch method.
 
 ## P03: Double-click BAT and Windows shortcut
 
