@@ -28,12 +28,13 @@ Optional `-SkipAutoStart` avoids adding login startup. The installer publishes s
 - `doctor`: `Agent: RUNNING`, `Login auto-start: CONFIGURED`, `Agent executable: FOUND`, `Error log: none`.
 - `status`: `Agent: RUNNING`.
 - Elevated `powercfg /requests` displayed `SYSTEM: [PROCESS] ...NoNapp.Agent.exe` with the NoNapp reason, and `DISPLAY: None` during the test.
-- **Still pending:** confirmed power-request release after all jobs finish, and fresh logon start; all submitted powercfg snapshots during this run had SYSTEM held. Also pending single-instance, uninstaller, shortcut, overlap verification.
+- **Idle-release PASS (follow-up, 2026-10-21):** CLI `status` reported `Agent: RUNNING`, while elevated `powercfg /requests` showed `SYSTEM: None`, `DISPLAY: None`, and no requests in other categories. Together with the earlier active-request snapshots, this verifies the expected active→idle transition in the manual scenario.
+- **Still pending:** fresh-logon autostart; persistence after closing installation shell; single-instance, stop/start, uninstall, shortcut and overlap verification.
 
 ## Check background behavior
 1. Close the PowerShell used for installation. `status` should still report RUNNING from a new shell.
 2. Double-click `examples\test-long.bat` and run `powercfg /requests` from an **elevated** terminal while active. Look for `NoNapp.Agent.exe` under SYSTEM.
-3. **First critical remaining check:** after the BAT is fully finished and no other recognized Python/PS1/BAT tasks are running, leave the agent RUNNING, allow at least 5 seconds, then run elevated `powercfg /requests` again. Verify the NoNapp SYSTEM request disappears. If it remains, capture the result and list active process names/PIDs/creation times without disclosing command lines.
+3. **PASS (2026-10-21):** After recognized work finished, with agent still reporting RUNNING, elevated `powercfg /requests` showed no SYSTEM request. Repeat when testing shortcuts and simultaneous jobs.
 4. `NoNapp.Cli.exe start` twice should not create multiple instances; `stop` should release request.
 5. Log out and back in only if autostart was explicitly installed; verify `status`.
 6. Repeat with a `.lnk` pointing to `test-long.bat`, then with overlapping scripts.
