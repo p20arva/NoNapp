@@ -29,13 +29,15 @@ Optional `-SkipAutoStart` avoids adding login startup. The installer publishes s
 - `status`: `Agent: RUNNING`.
 - Elevated `powercfg /requests` displayed `SYSTEM: [PROCESS] ...NoNapp.Agent.exe` with the NoNapp reason, and `DISPLAY: None` during the test.
 - **Idle-release PASS (follow-up, 2026-10-21):** CLI `status` reported `Agent: RUNNING`, while elevated `powercfg /requests` showed `SYSTEM: None`, `DISPLAY: None`, and no requests in other categories. Together with the earlier active-request snapshots, this verifies the expected active→idle transition in the manual scenario.
-- **Still pending:** fresh-logon autostart; persistence after closing installation shell; single-instance, stop/start, uninstall, shortcut and overlap verification.
+- **CLI lifecycle PASS (2026-10-21):** in a normal PowerShell the user observed `stop` → stopped; `status` → `STOPPED`; `start` → started; `status` → `RUNNING`. No reinstall or reboot needed.
+- **Login startup positive but timing uncertain:** after reboot, `doctor` first showed `STOPPED` and later `RUNNING` without manual `start`. Process started at 12:57:21 and OS booted at 12:54:54; logon time not known, so 147 seconds is not evidence of agent startup delay.
+- **Still pending:** double-click BAT, shortcut, overlapping-job, strict single-instance, and uninstall verification.
 
 ## Check background behavior
 1. Close the PowerShell used for installation. `status` should still report RUNNING from a new shell.
 2. Double-click `examples\test-long.bat` and run `powercfg /requests` from an **elevated** terminal while active. Look for `NoNapp.Agent.exe` under SYSTEM.
 3. **PASS (2026-10-21):** After recognized work finished, with agent still reporting RUNNING, elevated `powercfg /requests` showed no SYSTEM request. Repeat when testing shortcuts and simultaneous jobs.
-4. `NoNapp.Cli.exe start` twice should not create multiple instances; `stop` should release request.
+4. **PASS (2026-10-21):** `stop`, `status`, `start`, `status` returned stopped → STOPPED → started → RUNNING. Starting twice and counting unique processes still requires verification.
 5. Log out and back in only if autostart was explicitly installed; verify `status`.
 6. Repeat with a `.lnk` pointing to `test-long.bat`, then with overlapping scripts.
 
