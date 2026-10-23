@@ -1,0 +1,39 @@
+# Phase 5 — interactive shell hooks (experimental)
+
+> Opt-in development experiment. Do not permanently modify PowerShell profiles or Clink settings yet. The current background agent must be rebuilt/reinstalled from this branch before shell bridge commands work.
+
+## Design
+- Agent listens on a **current-user-only local named pipe**.
+- Shell integrations report `BEGIN PID` when the console accepts a nonempty command, and `END PID` before the next prompt.
+- No command text, secrets or history are transmitted or logged.
+- Agent validates the PID exists and is a PowerShell/CMD process, then associates a generation-safe PID/start-time key with the central TaskRegistry.
+- Agent periodically expires shell tasks on process exit; existing process watcher continues independently.
+- This early implementation does not yet guarantee behavior under custom prompts, multiline continuation, Ctrl+C, remote sessions, nested prompts, or all Clink versions. These are acceptance gates, not completed features.
+
+## Compile and test (Windows)
+```powershell
+git fetch origin
+git switch feature/interactive-shell-hooks
+dotnet build .\src\NoNapp.Agent -c Release
+dotnet build .\src\NoNapp.Cli -c Release
+dotnet run --project .\tests\NoNapp.Tests -c Release
+```
+
+### Explicit temporary testing only
+After compiling, `Install-NoNapp.ps1 -SkipAutoStart` installs the experimental build. This overwrites the installed copy and **does not disable any previously configured autostart Run value**; so only do this on a test profile until installer rollback semantics are improved. Alternatively do not install and wait for the Phase 5 test package.
+
+To load PowerShell adapter **temporarily for the current shell session**:
+```powershell
+. .\integrations\powershell\NoNapp.PowerShell.ps1
+```
+Do not add to `$PROFILE` yet. Open an elevated PowerShell separately for `powercfg /requests` and test `Start-Sleep -Seconds 30`, then idle state. Manually compare `SYSTEM` before/during/after. Custom prompt compatibility must be checked before release.
+
+CMD adapter is staged under `integrations/clink/nonapp.lua` and is **not** enabled by the installer. Do not install globally until its callbacks have been validated against the installed Clink version.
+
+## Next gates
+1. CI builds for agent/CLI and parsing tests.
+2. Demonstrate a built-in PowerShell command of sufficient duration produces a request; idle shell does not.
+3. Confirm prompt and multiline handling; Ctrl+C, Ctrl+Break, exception recovery.
+4. Verify Clink callbacks and user permissions on real CMD.
+5. Review secure PID attribution, bounded command lifetime and power request cleanup.
+6. Only then design reversible automatic profile integration and installer updates.
