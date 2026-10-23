@@ -22,6 +22,14 @@ Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /c \"C:\\Jobs\\long.bat\"")
 Check(ProcessClassifier.Classify("pwsh.exe", "pwsh -File C:\\Jobs\\long.ps1") == "powershell-script", "ps1 classification");
 Check(ProcessClassifier.Classify("python.exe", "python C:\\Jobs\\crawl.py") == "python-script", "python classification");
 Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /k") == null, "idle shell not classified");
+Check(ShellControlServer.TryParse("BEGIN 123", out bool begin, out int pid) && begin && pid == 123, "valid BEGIN message");
+Check(ShellControlServer.TryParse("END 123", out begin, out pid) && !begin && pid == 123, "valid END message");
+Check(!ShellControlServer.TryParse("BEGIN -1", out _, out _), "reject negative PID");
+Check(!ShellControlServer.TryParse("BEGIN 1 extra", out _, out _), "reject extra fields");
+Check(!ShellControlServer.TryParse("BEGIN " + new string('x', 100), out _, out _), "reject oversized message");
+Check(ShellControlServer.IsSupportedShell("pwsh.exe"), "PowerShell shell supported");
+Check(ShellControlServer.IsSupportedShell("cmd.exe"), "CMD shell supported");
+Check(!ShellControlServer.IsSupportedShell("python.exe"), "reject noninteractive process");
 Console.WriteLine($"All {checks} tests passed");
 internal sealed class FakePowerGuard : IPowerGuard
 {
