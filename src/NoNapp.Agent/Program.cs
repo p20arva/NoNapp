@@ -13,6 +13,8 @@ try
     var tasks = new TaskRegistry(guard);
     using var watcher = new ProcessWatcher(tasks);
     watcher.Start();
+    using var shells = new ShellControlServer(tasks);
+    shells.Start();
     // Advertise readiness only after watcher initialization succeeds.
     using var stop = new EventWaitHandle(false, EventResetMode.AutoReset, AgentControl.StopEventName);
 
