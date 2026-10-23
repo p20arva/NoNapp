@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using Microsoft.Win32;
 using NoNapp.Poc;
 
@@ -7,7 +8,7 @@ if (!OperatingSystem.IsWindows())
     Console.Error.WriteLine("NoNapp is Windows-only.");
     return 2;
 }
-if (args.Length != 1 || args[0] is "help" or "--help" or "-h")
+if (args.Length == 0 || args[0] is "help" or "--help" or "-h")
 {
     Console.WriteLine("NoNapp command-line control (experimental)");
     Console.WriteLine("Usage: NoNapp.Cli.exe status | start | stop | doctor");
@@ -16,6 +17,18 @@ if (args.Length != 1 || args[0] is "help" or "--help" or "-h")
 var command = args[0].ToLowerInvariant();
 try
 {
+    if (command is "shell-begin" or "shell-end")
+    {
+        if (args.Length != 2 || !int.TryParse(args[1], out int pid) || pid <= 0) return 2;
+        using var pipe = new NamedPipeClientStream(".", AgentControl.ShellPipeName, PipeDirection.InOut);
+        pipe.Connect(300);
+        using var writer = new StreamWriter(pipe, new System.Text.UTF8Encoding(false), 1024, leaveOpen: true)
+        { AutoFlush = true };
+        using var reader = new StreamReader(pipe, System.Text.Encoding.UTF8, true, 1024, leaveOpen: true);
+        writer.WriteLine((command == "shell-begin" ? "BEGIN " : "END ") + pid);
+        return reader.ReadLine() == "OK" ? 0 : 1;
+    }
+    if (args.Length != 1) return 2;
     switch (command)
     {
         case "status":
