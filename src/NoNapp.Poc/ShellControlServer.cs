@@ -86,11 +86,16 @@ public sealed class ShellControlServer : IDisposable
                 using var reader = new StreamReader(pipe, Encoding.UTF8, true, 1024, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true)
                     { AutoFlush = true };
-                string? line = await reader.ReadLineAsync(token).ConfigureAwait(false);
+                // A connected but silent client must not monopolize the single
+                // shell command pipe and block other terminals indefinitely.
+                using var clientDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                clientDeadline.CancelAfter(TimeSpan.FromSeconds(2));
+                string? line = await reader.ReadLineAsync(clientDeadline.Token).ConfigureAwait(false);
                 bool ok = Apply(line);
                 await writer.WriteLineAsync(ok ? "OK" : "ERR").ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) { } // stalled client; accept next shell
             catch (IOException) { } // disconnected shell; reconcile next cycle
         }
     }
