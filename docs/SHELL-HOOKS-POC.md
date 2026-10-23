@@ -55,3 +55,7 @@ If `$global:NoNappShellHooksActive` is false/undefined, do not interpret `SYSTEM
 ## Verified manual interactive baseline — 2026-10-23
 
 User verified `$global:NoNappShellHooksActive = True` and `$global:NoNappCliPath` pointing to `src/NoNapp.Cli/bin/Release/net10.0-windows/NoNapp.Cli.exe`. In the disposable hooked PowerShell, `Start-Sleep -Seconds 90` ran; elevated `powercfg /requests` during the command showed `SYSTEM: [PROCESS] ...Desktop/NoNapp/src/NoNapp.Agent/bin/Release/net10.0-windows/NoNapp.Agent.exe` and reason `NoNapp: a recognized task is running`, with `DISPLAY: None`. After the command, `SYSTEM: None` was observed. On `exit`, harness printed `Agent stopped.` followed by successful restoration of the previously active installed agent. This demonstrates **automatic hook BEGIN/END** for this normal built-in cmdlet. It does not yet establish Ctrl+C, multiline, exceptions, Windows PowerShell 5.1, custom prompts, or CMD/Clink support.
+
+## Verified Ctrl+C interruption — 2026-10-23
+
+During disposable hooked PowerShell testing, user launched `Start-Sleep -Seconds 120` and **explicitly confirmed pressing Ctrl+C to interrupt it before natural completion**. Elevated `powercfg /requests` showed the repository-build `NoNapp.Agent.exe` under SYSTEM while running, followed by `SYSTEM: None` after interruption; the shell returned to its prompt and `exit` restored the original installed agent. **PASS: hook releases Sleep Guard after Ctrl+C** for this test case. Multiline commands, error handling, nested prompts, and CMD/Clink remain unverified.
