@@ -60,8 +60,39 @@ finally {
     }
     if ($restoring) {
         Write-Host 'Restoring previously active installed agent...'
-        & $installed start | Out-Host
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'Please inspect installed agent with doctor.' }
+        # Do NOT pipe a CLI "start" invocation to Out-Host. The CLI launches
+        # a persistent child process; on Windows PowerShell the child can
+        # inherit a native pipeline's output handles and prevent pipeline EOF.
+        # Launch the short-lived CLI independently, do not use -Wait, and
+        # check readiness using the status command.
+        try {
+            $restoreCli = Start-Process -FilePath $installed -ArgumentList 'start' -WorkingDirectory (Split-Path -Parent $installed) -PassThru
+            if ($null -eq $restoreCli) { throw 'Installed NoNapp CLI could not launch.' }
+            try {
+                $restored = $false
+                for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                    $status = (& $installed status | Out-String).Trim()
+                    if ($status -eq 'Agent: RUNNING') {
+                        $restored = $true
+                        break
+                    }
+                    if ($restoreCli.HasExited -and $restoreCli.ExitCode -ne 0) { break }
+                    Start-Sleep -Milliseconds 150
+                }
+                if ($restored) {
+                    Write-Host 'Agent restored: RUNNING'
+                }
+                else {
+                    Write-Warning 'Installed agent did not report RUNNING. Inspect it with NoNapp.Cli.exe doctor.'
+                }
+            }
+            finally {
+                $restoreCli.Dispose()
+            }
+        }
+        catch {
+            Write-Warning "Agent restoration failed: $($_.Exception.Message)"
+        }
     }
     Write-Host '[test] Launcher cleanup finished. The original PowerShell prompt should return.'
 }
