@@ -37,3 +37,17 @@ CMD adapter is staged under `integrations/clink/nonapp.lua` and is **not** enabl
 4. Verify Clink callbacks and user permissions on real CMD.
 5. Review secure PID attribution, bounded command lifetime and power request cleanup.
 6. Only then design reversible automatic profile integration and installer updates.
+
+## Manual-test timing clarification (2026-10-23)
+
+The interactive test **does not** begin when the parent PowerShell starts. First run `tests/manual/Test-InteractivePowerShell.ps1` and wait until it prints:
+
+```text
+Opening disposable PowerShell -NoProfile with the experimental hook.
+Inside: run Start-Sleep -Seconds 40...
+Type exit to close test shell and automatically restore the prior agent.
+```
+
+**In the same test-shell window after those messages**, check `$global:NoNappShellHooksActive` and `$global:NoNappCliPath` (should be True and the feature-branch Release CLI). Then type `Start-Sleep -Seconds 90`. From a **different, elevated** PowerShell, run `powercfg /requests` **while the 90-second command is still running**; expect `SYSTEM` to show the repository build of `NoNapp.Agent.exe`. At the idle prompt after completion, run elevated `powercfg /requests` again; expect no NoNapp SYSTEM request. Finally type `exit` **in the test-shell window** and confirm the parent prints stop/restore messages. Do not confuse a separate regular PowerShell window with the temporary hooked shell.
+
+If `$global:NoNappShellHooksActive` is false/undefined, do not interpret `SYSTEM: None` as a sleep API failure; the hook did not load. If it is true but a test while running shows no request, collect `Get-Command PSConsoleHostReadLine -All | Select-Object Name,CommandType,Source`, along with the test-agent process list, and investigate host hook dispatch. A `Start-Sleep` run **before** the test harness starts cannot validate the feature.
