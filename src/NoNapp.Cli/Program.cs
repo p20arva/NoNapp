@@ -26,7 +26,9 @@ try
         { AutoFlush = true };
         using var reader = new StreamReader(pipe, System.Text.Encoding.UTF8, true, 1024, leaveOpen: true);
         writer.WriteLine((command == "shell-begin" ? "BEGIN " : "END ") + pid);
-        return reader.ReadLine() == "OK" ? 0 : 1;
+        // Never let an unresponsive agent keep an interactive prompt blocked.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        return await reader.ReadLineAsync(deadline.Token) == "OK" ? 0 : 1;
     }
     if (args.Length != 1) return 2;
     switch (command)
