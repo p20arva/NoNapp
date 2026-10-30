@@ -84,3 +84,28 @@ The manual test harness now accepts `-Shell WindowsPowerShell`, `-Shell PowerShe
 ## Windows PowerShell 5.1 and PowerShell 7.6.9 compatibility — 2026-10-30
 
 The user explicitly selected both shell hosts with the disposable test harness. Windows PowerShell 5.1 (OS build 26100.9711) and PowerShell 7.6.9 each ran `Start-Sleep -Seconds 45`. The elevated `powercfg /requests` checks showed `NoNapp.Agent.exe` under `SYSTEM` during execution and `SYSTEM: None` after completion; `DISPLAY: None` in both. Both host sessions exited cleanly and the parent launcher reported `Agent restored: RUNNING` and returned the prompt. **PASS for the basic lifecycle on both hosts**, not a blanket claim of support for every custom prompt or host.
+
+## Portable CMD / Clink validation (experimental)
+
+The tester does **not** install Clink globally or alter any `cmd.exe` AutoRun registry entry.
+Download the portable ZIP from the [official Clink releases](https://github.com/chrisant996/clink/releases), verify its published SHA-256 checksum if the release provides one, and extract it to a dedicated folder. **Do not use the setup EXE or turn on autorun for this test.**
+
+Build both feature-branch projects before running:
+
+```powershell
+dotnet build .\src\NoNapp.Agent -c Release
+dotnet build .\src\NoNapp.Cli -c Release
+.\tests\manual\Test-InteractiveCMD.ps1 -ClinkExe "C:\Tools\clink\clink_x64.exe"
+```
+
+Replace the sample Clink path with the extracted portable EXE. The script temporarily stops any running installed NoNapp agent, starts the feature build, sets session-local `NONAPP_CLI_PATH`, `NONAPP_CLINK_TRACE`, `CLINK_NOAUTORUN` and `CLINK_PATH`, and opens a disposable `cmd /D` session. It creates a disposable Clink profile. Those environment values are restored after closing CMD and the original agent is restarted. It does not alter PowerShell profiles or install Clink.
+
+Inside the temporary CMD, wait for the `[NoNapp test] Clink hook active` message. Then enter:
+
+```cmd
+timeout /t 45 /nobreak
+```
+
+While it runs, use a different **elevated PowerShell** to run `powercfg /requests`: expect the repository-built `NoNapp.Agent.exe` under `SYSTEM`. After command completion and at the idle CMD prompt, repeat `powercfg /requests`: expect `SYSTEM: None`, unless another program has an unrelated power request. Exit CMD using `exit`, check parent prompt and `Agent restored: RUNNING` status.
+
+**Important limitations:** This is a test of the portable executable on Windows, not a guarantee that all Clink installations have identical callbacks. If the hook banner never appears, or sleep is not prevented while `timeout` runs, report the CMD text, Clink version, and the two powercfg snapshots. Do not install the adapter in your regular Clink profile yet. Test CMD Ctrl+C and multiple sessions only after this baseline passes.
