@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
@@ -12,13 +11,17 @@ namespace NoNapp.Poc;
 public sealed class ShellControlServer : IDisposable
 {
     private readonly TaskRegistry _registry;
-    private readonly ConcurrentDictionary<TaskKey, byte> _shellTasks = new();
+    private readonly ShellHoldTracker _shellTasks;
     private readonly CancellationTokenSource _cts = new();
     private Task? _server;
     private Task? _sweeper;
     private int _disposed;
 
-    public ShellControlServer(TaskRegistry registry) => _registry = registry;
+    public ShellControlServer(TaskRegistry registry)
+    {
+        _registry = registry;
+        _shellTasks = new ShellHoldTracker(registry);
+    }
 
     public void Start()
     {
@@ -59,12 +62,9 @@ public sealed class ShellControlServer : IDisposable
             var key = Key(pid, proc.StartTime.ToUniversalTime().Ticks);
             if (begin)
             {
-                if (!_shellTasks.TryAdd(key, 0)) return true; // repeated BEGIN
-                try { _registry.Start(key, "interactive-shell"); }
-                catch { _shellTasks.TryRemove(key, out _); throw; }
+                _shellTasks.Begin(key); // idempotent repeated BEGIN
             }
-            else if (_shellTasks.TryRemove(key, out _))
-                _registry.End(key);
+            else _shellTasks.End(key);
             return true; // END without a previous BEGIN is harmless
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
@@ -107,18 +107,19 @@ public sealed class ShellControlServer : IDisposable
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                foreach (var key in _shellTasks.Keys)
+                _shellTasks.Sweep(key =>
                 {
                     try
                     {
                         using var proc = Process.GetProcessById(-key.Pid);
-                        if (!proc.HasExited && proc.StartTime.ToUniversalTime().Ticks == key.StartTicksUtc)
-                            continue;
+                        return !proc.HasExited && proc.StartTime.ToUniversalTime().Ticks == key.StartTicksUtc;
                     }
                     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
-                        or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { }
-                    if (_shellTasks.TryRemove(key, out _)) _registry.End(key);
-                }
+                        or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                    {
+                        return false;
+                    }
+                });
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -133,8 +134,7 @@ public sealed class ShellControlServer : IDisposable
             try { t?.GetAwaiter().GetResult(); }
             catch (OperationCanceledException) { }
         }
-        foreach (var key in _shellTasks.Keys)
-            if (_shellTasks.TryRemove(key, out _)) _registry.End(key);
+        _shellTasks.Clear();
         _cts.Dispose();
     }
 }
