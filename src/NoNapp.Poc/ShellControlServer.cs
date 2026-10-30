@@ -110,9 +110,9 @@ public sealed class ShellControlServer : IDisposable
         {
             if (await stream.ReadAsync(one.AsMemory(0, 1), token).ConfigureAwait(false) == 0)
                 return null;
-            if (one[0] == (byte)'\\n')
+            if (one[0] == (byte)'\n')
             {
-                if (length > 0 && buffer[length - 1] == (byte)'\\r') length--;
+                if (length > 0 && buffer[length - 1] == (byte)'\r') length--;
                 return Encoding.ASCII.GetString(buffer, 0, length);
             }
             if (length == buffer.Length) return null;
