@@ -113,3 +113,17 @@ While it runs, use a different **elevated PowerShell** to run `powercfg /request
 ## Verified portable CMD + Clink baseline — 2026-10-30
 
 User ran portable `Clink v1.9.35.fa48d0` using `tests/manual/Test-InteractiveCMD.ps1 -ClinkExe "C:\\Tools\\clink\\clink_x64.exe"`. CMD printed `[NoNapp test] Clink hook active; CMD PID 30468`. The `timeout /t 45 /nobreak` command completed (displayed `Waiting for 0 seconds`). Elevated `powercfg /requests` during its execution showed the feature-branch `NoNapp.Agent.exe` under `SYSTEM`, with reason `NoNapp: a recognized task is running`; afterward it showed `SYSTEM: None`. `DISPLAY: None` throughout. Parent test script reported `[test] Temporary CMD closed.`, `Agent stopped.`, `[test] Installed agent restored: RUNNING`, and return to the parent prompt. **PASS:** baseline interactive CMD integration works without global Clink install or registry AutoRun. Still unverified: interrupt/error paths, multiple concurrent CMD windows, long-run stability and Windows version variations.
+
+## Verified failed-command CMD test — 2026-10-30
+
+User ran `cmd /c exit /b 7` followed by `echo %ERRORLEVEL%` in the portable Clink temporary CMD; output remained `7`. Subsequent `timeout /t 45 /nobreak` showed feature-agent `SYSTEM` during execution and `SYSTEM: None` afterward; parent harness restored original installed agent and prompt. **PASS** for this failure/ERRORLEVEL scenario. No broad claim that every CMD error scenario is covered.
+
+## Concurrent CMD verification — pending
+
+The same test launcher now accepts `-Sessions 2` (default 1), opens **two independent temporary Clink profiles** under one common test agent, and does not restore the original installed agent until both CMD sessions are closed. Run:
+
+```powershell
+.\tests\manual\Test-InteractiveCMD.ps1 -ClinkExe "C:\Tools\clink\clink_x64.exe" -Sessions 2
+```
+
+In CMD session 1 start `timeout /t 120 /nobreak`; soon afterward start `timeout /t 45 /nobreak` in CMD session 2. Elevated `powercfg /requests` should show the feature agent SYSTEM request while both run, still active after CMD session 2 completes (as long as CMD 1 is running), then SYSTEM None after CMD 1 also completes. Exit **both** temporary CMD windows for cleanup; never run two copies of the overall launcher simultaneously. This test is pending manual confirmation.
