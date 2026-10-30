@@ -50,8 +50,11 @@ try
             using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = agentPath,
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                // Use ShellExecute for the WinExe background agent so it
+                // cannot inherit redirected stdout/stderr pipe handles from
+                // PowerShell pipelines (which prevents pipeline completion).
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = AppContext.BaseDirectory
             });
             if (process is null) return 1;
