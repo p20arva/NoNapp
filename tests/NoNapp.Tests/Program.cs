@@ -64,6 +64,23 @@ Parallel.For(0, 100, i =>
 Check(concurrent.Count == 0 && concurrentRegistry.Count == 0, "100 parallel BEGIN/END pairs leave no holds");
 Check(concurrentGuard.Transitions.Count % 2 == 0 && !concurrentGuard.Transitions.Last(), "parallel operations release request");
 
+
+var identities = new Dictionary<int, ShellProcessNode>
+{
+    [900] = new(900, 500, 5000, "NoNapp.Cli.exe"),
+    [500] = new(500, 100, 4000, "cmd.exe"),
+    [100] = new(100, 1, 3000, "pwsh.exe"),
+    [901] = new(901, 100, 5001, "NoNapp.Cli.exe"),
+    [902] = new(902, 500, 5002, "other.exe")
+};
+ShellProcessNode? LookupNode(int pid) => identities.TryGetValue(pid, out var node) ? node : null;
+Check(ShellClientIdentity.IsAuthorizedChain(901, 100, LookupNode), "direct CLI child of PowerShell accepted");
+Check(ShellClientIdentity.IsAuthorizedChain(900, 500, LookupNode), "direct CLI child of CMD accepted");
+Check(ShellClientIdentity.IsAuthorizedChain(900, 100, LookupNode), "nested CMD wrapper ancestry accepted");
+Check(!ShellClientIdentity.IsAuthorizedChain(900, 200, LookupNode), "unrelated claimed PID denied");
+Check(!ShellClientIdentity.IsAuthorizedChain(902, 500, LookupNode), "non-CLI client denied");
+Check(!ShellClientIdentity.IsAuthorizedChain(900, 900, LookupNode), "self-claimed PID denied");
+Check(!ShellClientIdentity.IsAuthorizedChain(900, 100, pid => pid == 500 ? new ShellProcessNode(500, 100, 6000, "cmd.exe") : LookupNode(pid)), "PID reuse / parent newer than child denied");
 Console.WriteLine($"All {checks} tests passed");
 internal sealed class FakePowerGuard : IPowerGuard
 {
