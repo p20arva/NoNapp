@@ -36,7 +36,9 @@ function global:PSConsoleHostReadLine {
 
 function global:prompt {
     $savedExitCode = $global:LASTEXITCODE
+    $savedSuccess = $?
     try { & $global:NoNappCliPath shell-end $PID 1>$null 2>$null } catch {}
     $global:LASTEXITCODE = $savedExitCode
+    # Feed the caller's command success value back to custom prompt logic.
     & $global:NoNappPreviousPrompt
 }
