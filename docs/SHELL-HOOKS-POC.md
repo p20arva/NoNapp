@@ -59,3 +59,18 @@ User verified `$global:NoNappShellHooksActive = True` and `$global:NoNappCliPath
 ## Verified Ctrl+C interruption — 2026-10-23
 
 During disposable hooked PowerShell testing, user launched `Start-Sleep -Seconds 120` and **explicitly confirmed pressing Ctrl+C to interrupt it before natural completion**. Elevated `powercfg /requests` showed the repository-build `NoNapp.Agent.exe` under SYSTEM while running, followed by `SYSTEM: None` after interruption; the shell returned to its prompt and `exit` restored the original installed agent. **PASS: hook releases Sleep Guard after Ctrl+C** for this test case. Multiline commands, error handling, nested prompts, and CMD/Clink remain unverified.
+
+## Verified launcher/prompt restoration — 2026-10-30
+
+After feature-branch update to `28162e6` and successful Release CLI build (.NET SDK 10.0.403), user ran `tests/manual/Test-InteractivePowerShell.ps1`, exited the disposable shell and confirmed the parent printed:
+
+```text
+[test] Disposable shell closed.
+Agent stopped.
+Restoring previously active installed agent...
+Agent restored: RUNNING
+[test] Launcher cleanup finished. The original PowerShell prompt should return.
+PS C:\\Users\\Alilo\\Desktop\\NoNapp>
+```
+
+**PASS:** no stuck parent prompt in this tested session. The change detached the background agent from PowerShell's redirected native process handles. This test does not independently validate custom prompts, all PowerShell 5.1/7 configurations, multiline commands, exception recovery or CMD/Clink. GitHub Windows CI run #68 on prior head `28162e6` passed.
