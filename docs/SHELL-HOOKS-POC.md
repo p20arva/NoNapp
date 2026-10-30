@@ -118,7 +118,7 @@ User ran portable `Clink v1.9.35.fa48d0` using `tests/manual/Test-InteractiveCMD
 
 User ran `cmd /c exit /b 7` followed by `echo %ERRORLEVEL%` in the portable Clink temporary CMD; output remained `7`. Subsequent `timeout /t 45 /nobreak` showed feature-agent `SYSTEM` during execution and `SYSTEM: None` afterward; parent harness restored original installed agent and prompt. **PASS** for this failure/ERRORLEVEL scenario. No broad claim that every CMD error scenario is covered.
 
-## Concurrent CMD verification — pending
+## Concurrent CMD verification — PASS (2026-10-30)
 
 The same test launcher now accepts `-Sessions 2` (default 1), opens **two independent temporary Clink profiles** under one common test agent, and does not restore the original installed agent until both CMD sessions are closed. Run:
 
@@ -126,4 +126,4 @@ The same test launcher now accepts `-Sessions 2` (default 1), opens **two indepe
 .\tests\manual\Test-InteractiveCMD.ps1 -ClinkExe "C:\Tools\clink\clink_x64.exe" -Sessions 2
 ```
 
-In CMD session 1 start `timeout /t 120 /nobreak`; soon afterward start `timeout /t 45 /nobreak` in CMD session 2. Elevated `powercfg /requests` should show the feature agent SYSTEM request while both run, still active after CMD session 2 completes (as long as CMD 1 is running), then SYSTEM None after CMD 1 also completes. Exit **both** temporary CMD windows for cleanup; never run two copies of the overall launcher simultaneously. This test is pending manual confirmation.
+In CMD session 1 start `timeout /t 120 /nobreak`; soon afterward start `timeout /t 45 /nobreak` in CMD session 2. Elevated `powercfg /requests` should show the feature agent SYSTEM request while both run, still active after CMD session 2 completes (as long as CMD 1 is running), then SYSTEM None after CMD 1 also completes. Exit **both** temporary CMD windows for cleanup; never run two copies of the overall launcher simultaneously. The test was confirmed on real Windows using portable Clink v1.9.35, CMD PIDs 15924 and 21448. Elevated `powercfg /requests` retained a NoNapp SYSTEM request in three cases: both commands running, one command completed while the other continued, and the first completed CMD exited while the other command continued. After the final command completed, `SYSTEM: None`. Both windows were then closed; the harness restored the installed agent (`RUNNING`) and returned the parent PowerShell prompt. **PASS:** independent overlapping shell holds with release after the last work completes. The harness waits for both CMD windows to *exit* before cleanup, but the power request does not require the windows to exit. Other concurrency and process-failure scenarios remain unverified.
