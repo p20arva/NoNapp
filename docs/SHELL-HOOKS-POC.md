@@ -74,3 +74,9 @@ PS C:\\Users\\Alilo\\Desktop\\NoNapp>
 ```
 
 **PASS:** no stuck parent prompt in this tested session. The change detached the background agent from PowerShell's redirected native process handles. This test does not independently validate custom prompts, all PowerShell 5.1/7 configurations, multiline commands, exception recovery or CMD/Clink. GitHub Windows CI run #68 on prior head `28162e6` passed.
+
+## Verified multiline and handled exception — 2026-10-30
+
+User ran the opt-in hooked shell in Windows, entering a multiline `if ($true) { Start-Sleep -Seconds 45 }` and a multiline `try { Start-Sleep -Seconds 30; throw "NoNapp test exception" } catch { Write-Host "Exception handled" }`. Elevated `powercfg /requests` showed the branch-built `NoNapp.Agent.exe` SYSTEM request during both executions and `SYSTEM: None` after each, with `DISPLAY: None`. **PASS** for these two cases; nested prompts and unhandled termination still need validation.
+
+The manual test harness now accepts `-Shell WindowsPowerShell`, `-Shell PowerShell7` or `-Shell Auto` (default). Host selection occurs before stopping any installed agent. This explicitly enables compatibility tests without changing global PowerShell profiles.
