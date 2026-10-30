@@ -30,6 +30,40 @@ Check(!ShellControlServer.TryParse("BEGIN " + new string('x', 100), out _, out _
 Check(ShellControlServer.IsSupportedShell("pwsh.exe"), "PowerShell shell supported");
 Check(ShellControlServer.IsSupportedShell("cmd.exe"), "CMD shell supported");
 Check(!ShellControlServer.IsSupportedShell("python.exe"), "reject noninteractive process");
+
+// ShellHoldTracker: atomic bookkeeping, duplicate messages, and expiry.
+var shellGuard = new FakePowerGuard();
+var shellRegistry = new TaskRegistry(shellGuard);
+var tracker = new ShellHoldTracker(shellRegistry);
+var shellA = new TaskKey(-200, 100);
+var shellB = new TaskKey(-201, 101);
+Check(tracker.Begin(shellA), "shell first BEGIN");
+Check(!tracker.Begin(shellA), "shell duplicate BEGIN ignored");
+Check(tracker.Begin(shellB), "shell second BEGIN");
+Check(shellGuard.Transitions.SequenceEqual([true]), "shells share one power request");
+Check(tracker.End(shellA), "shell first END");
+Check(shellRegistry.Count == 1 && shellGuard.Transitions.SequenceEqual([true]), "second shell keeps request");
+Check(!tracker.End(shellA), "duplicate shell END ignored");
+Check(tracker.Sweep(key => key == shellB) == 0, "live shell not swept");
+Check(tracker.Sweep(_ => false) == 1, "exited shell swept");
+Check(shellRegistry.Count == 0 && shellGuard.Transitions.SequenceEqual([true, false]), "last shell releases request");
+Check(tracker.Begin(shellA), "shell can begin again");
+tracker.Clear();
+Check(shellRegistry.Count == 0 && shellGuard.Transitions.SequenceEqual([true, false, true, false]), "clear releases every request");
+
+// Simultaneous shell message load must not leak or double-toggle the guard.
+var concurrentGuard = new FakePowerGuard();
+var concurrentRegistry = new TaskRegistry(concurrentGuard);
+var concurrent = new ShellHoldTracker(concurrentRegistry);
+Parallel.For(0, 100, i =>
+{
+    var key = new TaskKey(-(i + 500), i + 1000);
+    concurrent.Begin(key);
+    concurrent.End(key);
+});
+Check(concurrent.Count == 0 && concurrentRegistry.Count == 0, "100 parallel BEGIN/END pairs leave no holds");
+Check(concurrentGuard.Transitions.Count % 2 == 0 && !concurrentGuard.Transitions.Last(), "parallel operations release request");
+
 Console.WriteLine($"All {checks} tests passed");
 internal sealed class FakePowerGuard : IPowerGuard
 {
