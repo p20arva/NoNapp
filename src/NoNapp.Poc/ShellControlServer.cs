@@ -88,7 +88,9 @@ public sealed class ShellControlServer : IDisposable
                 using var clientDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 clientDeadline.CancelAfter(TimeSpan.FromSeconds(2));
                 string? line = await ReadBoundedLineAsync(pipe, clientDeadline.Token).ConfigureAwait(false);
-                bool ok = Apply(line);
+                bool ok = TryParse(line, out _, out int claimedPid)
+                    && ShellClientIdentity.IsAuthorized(pipe, claimedPid)
+                    && Apply(line);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true)
                     { AutoFlush = true };
                 await writer.WriteLineAsync(ok ? "OK" : "ERR").ConfigureAwait(false);
