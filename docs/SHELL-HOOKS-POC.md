@@ -80,3 +80,7 @@ PS C:\\Users\\Alilo\\Desktop\\NoNapp>
 User ran the opt-in hooked shell in Windows, entering a multiline `if ($true) { Start-Sleep -Seconds 45 }` and a multiline `try { Start-Sleep -Seconds 30; throw "NoNapp test exception" } catch { Write-Host "Exception handled" }`. Elevated `powercfg /requests` showed the branch-built `NoNapp.Agent.exe` SYSTEM request during both executions and `SYSTEM: None` after each, with `DISPLAY: None`. **PASS** for these two cases; nested prompts and unhandled termination still need validation.
 
 The manual test harness now accepts `-Shell WindowsPowerShell`, `-Shell PowerShell7` or `-Shell Auto` (default). Host selection occurs before stopping any installed agent. This explicitly enables compatibility tests without changing global PowerShell profiles.
+
+## Windows PowerShell 5.1 and PowerShell 7.6.9 compatibility — 2026-10-30
+
+The user explicitly selected both shell hosts with the disposable test harness. Windows PowerShell 5.1 (OS build 26100.9711) and PowerShell 7.6.9 each ran `Start-Sleep -Seconds 45`. The elevated `powercfg /requests` checks showed `NoNapp.Agent.exe` under `SYSTEM` during execution and `SYSTEM: None` after completion; `DISPLAY: None` in both. Both host sessions exited cleanly and the parent launcher reported `Agent restored: RUNNING` and returned the prompt. **PASS for the basic lifecycle on both hosts**, not a blanket claim of support for every custom prompt or host.
