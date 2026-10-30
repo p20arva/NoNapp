@@ -83,20 +83,41 @@ public sealed class ShellControlServer : IDisposable
             try
             {
                 await pipe.WaitForConnectionAsync(token).ConfigureAwait(false);
-                using var reader = new StreamReader(pipe, Encoding.UTF8, true, 1024, leaveOpen: true);
-                using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true)
-                    { AutoFlush = true };
-                // A connected but silent client must not monopolize the single
-                // shell command pipe and block other terminals indefinitely.
+                // Read a bounded wire message, not StreamReader.ReadLineAsync:
+                // a client without a newline must not allocate unbounded memory.
                 using var clientDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 clientDeadline.CancelAfter(TimeSpan.FromSeconds(2));
-                string? line = await reader.ReadLineAsync(clientDeadline.Token).ConfigureAwait(false);
+                string? line = await ReadBoundedLineAsync(pipe, clientDeadline.Token).ConfigureAwait(false);
                 bool ok = Apply(line);
+                using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 1024, leaveOpen: true)
+                    { AutoFlush = true };
                 await writer.WriteLineAsync(ok ? "OK" : "ERR").ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (OperationCanceledException) { } // stalled client; accept next shell
             catch (IOException) { } // disconnected shell; reconcile next cycle
+        }
+    }
+
+    // BEGIN 123 / END 123 only; max 64 ASCII bytes plus newline.
+    // Detect EOF and reject oversized messages without buffering their tail.
+    private static async Task<string?> ReadBoundedLineAsync(Stream stream, CancellationToken token)
+    {
+        var buffer = new byte[64];
+        var one = new byte[1];
+        int length = 0;
+        while (true)
+        {
+            if (await stream.ReadAsync(one.AsMemory(0, 1), token).ConfigureAwait(false) == 0)
+                return null;
+            if (one[0] == (byte)'\\n')
+            {
+                if (length > 0 && buffer[length - 1] == (byte)'\\r') length--;
+                return Encoding.ASCII.GetString(buffer, 0, length);
+            }
+            if (length == buffer.Length) return null;
+            if (one[0] > 127) return null;
+            buffer[length++] = one[0];
         }
     }
 
