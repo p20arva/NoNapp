@@ -135,3 +135,19 @@ In CMD session 1 start `timeout /t 120 /nobreak`; soon afterward start `timeout 
 - **Remaining security blocker:** `CurrentUserOnly` restricts connecting users, but a client can still submit the PID of a different shell belonging to the same user. Checking the PID's executable name is not proof of ownership. A safe per-client identity binding is required before permanent integration or public release. This has **not** been resolved by the changes above.
 - None of these changes are deemed passed on hardware until CI and real Windows tests succeed. Keep PR #4 in draft.
 \n## Real Windows identity-regression result — 2026-10-30\n\nOn feature commit `c921268`, the user built Release Agent and CLI successfully and ran all **41/41 deterministic tests**, including seven process-ancestry cases. GitHub Actions Windows CI #110 completed successfully. Separate disposable PowerShell 7 and portable CMD/Clink sessions each produced an active `SYSTEM` request while their work was running and `SYSTEM: None` after the work completed. Both test harnesses shut down the feature agent and restored the installed agent (`RUNNING`); the parent prompts returned. **PASS: compatibility with the new client-identity checks**, not a full adversarial security audit.\n\n`ShellClientIdentity` binds a named-pipe message to the connecting CLI's process ID and a supported-shell parent chain, with PID/start-time sanity checks. It does *not* authenticate actual command execution, guarantee all OS process-tree observations, or prevent a determined malicious process executing as the same Windows user from spoofing a parent relationship. Further negative client tests and abrupt termination tests are still required before opting users into persistent hooks.\n
+
+## Live negative PID and abrupt-shell-exit test (pending Windows verification)
+
+The isolated `tests/manual/Test-ShellBridge-Security.ps1` harness uses temporary PowerShell processes. It sends BEGIN and END claiming the PID of an unrelated live shell, expecting both CLI exit codes to equal 1. Then a separate child sends BEGIN for its own PID, which should be accepted. That child is forcibly terminated without END; the agent's process-exit sweeper should release the request.
+
+From a normal PowerShell, after building the feature-branch Release Agent and CLI:
+
+```powershell
+dotnet build .\src\NoNapp.Agent -c Release
+dotnet build .\src\NoNapp.Cli -c Release
+.\tests\manual\Test-ShellBridge-Security.ps1 -Shell PowerShell7
+```
+
+At prompts A/B/C inspect `powercfg /requests` in a separate elevated PowerShell: A should show no NoNapp SYSTEM hold; B should show the feature-agent SYSTEM request; C should show SYSTEM None following forced termination. The harness stops the feature agent and attempts to restore the previously-running installed agent. It does not change profiles, Clink, HKCU Run or power plans. Do not run other NoNapp test harnesses concurrently.
+
+These live security checks remain pending until the CLI rejection codes and A/B/C snapshots are verified. Process ancestry is defense-in-depth, not a security guarantee against malicious same-user processes capable of parent spoofing.
