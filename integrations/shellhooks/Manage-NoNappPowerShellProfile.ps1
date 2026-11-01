@@ -4,7 +4,8 @@ param(
     [ValidateSet('Status','Enable','Disable')][string]$Action = 'Status',
     [Parameter(Mandatory)][ValidateSet('PowerShell7','WindowsPowerShell')][string]$Shell,
     [string]$ProfilePath,
-    [string]$CliPath
+    [string]$CliPath,
+    [string]$StateRoot
 )
 $ErrorActionPreference = 'Stop'
 
@@ -18,7 +19,7 @@ if (-not $ProfilePath) {
 $ProfilePath = [IO.Path]::GetFullPath($ProfilePath)
 if ([IO.Path]::GetExtension($ProfilePath) -ne '.ps1') { throw 'Profile must end in .ps1' }
 if ([IO.Directory]::Exists($ProfilePath)) { throw 'Profile path is a directory.' }
-$root = Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks'
+$root = if ($StateRoot) { [IO.Path]::GetFullPath($StateRoot) } else { Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks' }
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\powershell\NoNapp.PowerShell.ps1'))
 $target = Join-Path $root 'NoNapp.PowerShell.ps1'
 $start = '# >>> NoNapp Shell Hooks v1 >>>'
