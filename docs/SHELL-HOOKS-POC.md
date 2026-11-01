@@ -165,3 +165,15 @@ The user's three consecutive elevated `powercfg /requests` snapshots matched the
 - Elevated power measurements A/B/C: `SYSTEM: None` before real work, repository NoNapp Agent's `SYSTEM` request while active, `SYSTEM: None` after forced child termination without END.
 - The script printed `Agent stopped.`, `[test] Installed agent restored: RUNNING` and returned the original parent PowerShell prompt.
 - **PASS for this Windows live denial and crash-recovery case**, not a generalized guarantee against all same-user spoofing or all Windows versions. PR #4 stays draft pending remaining integration/reliability gates.
+
+## Combined ProcessWatcher + Shell Bridge regression — pending Windows test
+
+A deterministic mixed-source test now exercises the shared `TaskRegistry`: watcher and shell holds use different keys, share a single power request, and releasing either source leaves the other active. Both release orders and expired-shell cleanup are tested.
+
+For a real Windows integration check, after Release Agent and CLI builds and a successful CI run, execute in a **normal non-elevated PowerShell**, with no other NoNapp test harness running:
+
+```powershell
+.\tests\manual\Test-CombinedGuards.ps1
+```
+
+This isolated script temporarily switches to the repository-built agent, launches a disposable PowerShell `-File` task recognized by ProcessWatcher, then sends a legitimate Shell Bridge BEGIN for the launching PowerShell PID. It prompts for four snapshots via **separate elevated PowerShell** `powercfg /requests`: **A** watcher alone = SYSTEM held; **B** watcher plus shell = held; **C** watcher terminated and swept while shell stays active = held; **D** shell END as last task = SYSTEM None. It stops test processes, stops the feature agent and restores the previously running installed agent. Do not run it from within a NoNapp manual test shell; leave other jobs idle during the snapshots. CI builds/tests and PowerShell syntax parse must pass before hardware testing. This manual check is pending.
