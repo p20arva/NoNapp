@@ -81,6 +81,43 @@ Check(!ShellClientIdentity.IsAuthorizedChain(900, 200, LookupNode), "unrelated c
 Check(!ShellClientIdentity.IsAuthorizedChain(902, 500, LookupNode), "non-CLI client denied");
 Check(!ShellClientIdentity.IsAuthorizedChain(900, 900, LookupNode), "self-claimed PID denied");
 Check(!ShellClientIdentity.IsAuthorizedChain(900, 100, pid => pid == 500 ? new ShellProcessNode(500, 100, 6000, "cmd.exe") : LookupNode(pid)), "PID reuse / parent newer than child denied");
+
+// Integration contract: Shell Bridge and ProcessWatcher register distinct keys
+// in the SAME TaskRegistry. Ending either source cannot release another hold.
+var mixedGuard = new FakePowerGuard();
+var mixedRegistry = new TaskRegistry(mixedGuard);
+var mixedShells = new ShellHoldTracker(mixedRegistry);
+var watchedKey = new TaskKey(3456, 9000);
+var interactiveKey = new TaskKey(-3456, 9000);
+Check(mixedRegistry.Start(watchedKey, "powershell-script"), "mixed: watcher starts first");
+Check(mixedShells.Begin(interactiveKey), "mixed: shell starts second");
+Check(mixedRegistry.Count == 2 && mixedGuard.Transitions.SequenceEqual([true]),
+    "mixed: same source PID has distinct tracker keys and one guard request");
+Check(mixedShells.End(interactiveKey), "mixed: shell ends before watcher");
+Check(mixedRegistry.Count == 1 && mixedGuard.Transitions.SequenceEqual([true]),
+    "mixed: watcher still holds when shell ends");
+Check(mixedRegistry.End(watchedKey), "mixed: watcher finishes last");
+Check(mixedRegistry.Count == 0 && mixedGuard.Transitions.SequenceEqual([true, false]),
+    "mixed: last watcher releases guard");
+Check(mixedShells.Begin(interactiveKey), "mixed: shell starts first");
+Check(mixedRegistry.Start(watchedKey, "powershell-script"), "mixed: watcher starts second");
+Check(mixedRegistry.End(watchedKey), "mixed: watcher ends before shell");
+Check(mixedRegistry.Count == 1 && mixedGuard.Transitions.SequenceEqual([true, false, true]),
+    "mixed: shell still holds when watcher ends");
+Check(mixedShells.Sweep(_ => false) == 1, "mixed: expired shell swept");
+Check(mixedRegistry.Count == 0 && mixedGuard.Transitions.SequenceEqual([true, false, true, false]),
+    "mixed: last shell releases guard");
+Check(!mixedRegistry.End(watchedKey) && !mixedShells.End(interactiveKey),
+    "mixed: duplicate release ignored");
+Check(mixedShells.Begin(interactiveKey) && mixedRegistry.Start(watchedKey, "batch"),
+    "mixed: both mechanisms can restart");
+mixedShells.Clear();
+Check(mixedRegistry.Count == 1 && mixedGuard.Transitions.Last(),
+    "mixed: shell clear keeps independent watcher active");
+mixedRegistry.Clear();
+Check(mixedRegistry.Count == 0 && !mixedGuard.Transitions.Last(),
+    "mixed: global clear releases final watcher");
+
 Console.WriteLine($"All {checks} tests passed");
 internal sealed class FakePowerGuard : IPowerGuard
 {
