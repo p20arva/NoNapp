@@ -111,14 +111,15 @@ try {
     # The child does not send END: kill it to exercise the 2s process sweeper.
     $quotedCli = Quote-PS $cli
     $quotedMarker = Quote-PS $positiveMarker
-    $positiveScript = @'
+    $positiveTemplate = @'
 $cli = __CLI__
 $marker = __MARKER__
 & $cli shell-begin $PID 1>$null 2>$null
 $exitCode = $LASTEXITCODE
 [IO.File]::WriteAllText($marker, [string]$exitCode)
 if ($exitCode -eq 0) { Start-Sleep -Seconds 600 }
-'@.Replace('__CLI__', $quotedCli).Replace('__MARKER__', $quotedMarker)
+'@
+    $positiveScript = $positiveTemplate.Replace('__CLI__', $quotedCli).Replace('__MARKER__', $quotedMarker)
     $positive = Start-TestShell -script $positiveScript -workingDir $root
     if (-not $positive) { throw 'Could not start legitimate child PowerShell.' }
     $acceptedCode = Wait-ForMarker -marker $positiveMarker -process $positive
