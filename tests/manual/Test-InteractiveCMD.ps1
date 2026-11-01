@@ -112,7 +112,7 @@ try {
                 'echo [NoNapp test] call "%NONAPP_CMD_TEST_DIR%\long-task.cmd"'
                 'echo [NoNapp test] call "%NONAPP_CMD_TEST_DIR%\nested-task.cmd"'
                 'echo [NoNapp test] call "%NONAPP_CMD_TEST_DIR%\fail-task.cmd"'
-                'echo [NoNapp test] echo %ERRORLEVEL%  (should display 7)'
+                'echo [NoNapp test] Run echo %%ERRORLEVEL%% after fail-task (expected 7)'
             )
         }
         $launcherLines += 'echo [NoNapp test] Type exit after testing to close this temporary CMD.'
