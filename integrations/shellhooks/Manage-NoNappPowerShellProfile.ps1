@@ -106,12 +106,8 @@ if ($Action -eq 'Enable') {
         [void][IO.Directory]::CreateDirectory($root)
         [IO.File]::Copy($source,$target)
     }
-    $nl = if ($profile.Text.Contains("
-")) { "
-" } else { "
-" }
-    $prefix = if ($profile.Text.Length -eq 0 -or $profile.Text.EndsWith("
-")) { '' } else { $nl }
+    $nl = if ($profile.Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $prefix = if ($profile.Text.Length -eq 0 -or $profile.Text.EndsWith("`n")) { '' } else { $nl }
     $snippet = $prefix + $start + $nl +
         '. ' + (Quote-PS $target) + ' -CliPath ' + (Quote-PS $CliPath) + $nl + $end + $nl
     if ([IO.File]::Exists($backupFile)) { throw "Backup already exists: $backupFile. Refusing to overwrite." }
