@@ -136,7 +136,7 @@ In CMD session 1 start `timeout /t 120 /nobreak`; soon afterward start `timeout 
 - None of these changes are deemed passed on hardware until CI and real Windows tests succeed. Keep PR #4 in draft.
 \n## Real Windows identity-regression result — 2026-10-30\n\nOn feature commit `c921268`, the user built Release Agent and CLI successfully and ran all **41/41 deterministic tests**, including seven process-ancestry cases. GitHub Actions Windows CI #110 completed successfully. Separate disposable PowerShell 7 and portable CMD/Clink sessions each produced an active `SYSTEM` request while their work was running and `SYSTEM: None` after the work completed. Both test harnesses shut down the feature agent and restored the installed agent (`RUNNING`); the parent prompts returned. **PASS: compatibility with the new client-identity checks**, not a full adversarial security audit.\n\n`ShellClientIdentity` binds a named-pipe message to the connecting CLI's process ID and a supported-shell parent chain, with PID/start-time sanity checks. It does *not* authenticate actual command execution, guarantee all OS process-tree observations, or prevent a determined malicious process executing as the same Windows user from spoofing a parent relationship. Further negative client tests and abrupt termination tests are still required before opting users into persistent hooks.\n
 
-## Live negative PID and abrupt-shell-exit test (power snapshots PASS; CLI output pending)
+## Live negative PID and abrupt-shell-exit test — PASS on Windows (2026-11-02)
 
 The isolated `tests/manual/Test-ShellBridge-Security.ps1` harness uses temporary PowerShell processes. It sends BEGIN and END claiming the PID of an unrelated live shell, expecting both CLI exit codes to equal 1. Then a separate child sends BEGIN for its own PID, which should be accepted. That child is forcibly terminated without END; the agent's process-exit sweeper should release the request.
 
@@ -150,9 +150,18 @@ dotnet build .\src\NoNapp.Cli -c Release
 
 At prompts A/B/C inspect `powercfg /requests` in a separate elevated PowerShell: A should show no NoNapp SYSTEM hold; B should show the feature-agent SYSTEM request; C should show SYSTEM None following forced termination. The harness stops the feature agent and attempts to restore the previously-running installed agent. It does not change profiles, Clink, HKCU Run or power plans. Do not run other NoNapp test harnesses concurrently.
 
-These live security checks remain pending until the CLI rejection codes and A/B/C snapshots are verified. Process ancestry is defense-in-depth, not a security guarantee against malicious same-user processes capable of parent spoofing.
+This scenario was subsequently confirmed by the user's console output and A/B/C elevated power snapshots on 2026-11-02. Process ancestry is defense-in-depth, not a security guarantee against malicious same-user processes capable of parent spoofing.
 
 
 ### Elevated power-state observations — 2026-11-02
 
-The user's three consecutive elevated `powercfg /requests` snapshots matched the expected checkpoints in `Test-ShellBridge-Security.ps1`: A `SYSTEM: None`, B feature-branch NoNapp Agent held `SYSTEM` with reason `NoNapp: a recognized task is running`, C `SYSTEM: None` after forced child termination. **PASS for the A/B/C power behavior**, including recovery without END. GitHub Windows CI #120 completed successfully. The harness's console output has **not** yet been provided; do not claim confirmed BEGIN/END rejection exit codes or final original-agent restoration from power snapshots alone.
+The user's three consecutive elevated `powercfg /requests` snapshots matched the expected checkpoints in `Test-ShellBridge-Security.ps1`: A `SYSTEM: None`, B feature-branch NoNapp Agent held `SYSTEM` with reason `NoNapp: a recognized task is running`, C `SYSTEM: None` after forced child termination. **PASS for the A/B/C power behavior**, including recovery without END. GitHub Windows CI #120 completed successfully. The matching harness output was subsequently provided and confirmed both negative-message rejections and successful restoration of the installed agent.
+
+### Confirmed full harness output — 2026-11-02
+
+- Release Agent and CLI both built successfully on the feature branch.
+- Negative target: independent PowerShell PID `21884`. The script printed `[PASS] Unrelated live PID rejected for BEGIN and END (exit code 1).`
+- Legitimate child: PowerShell PID `33764`. The script printed `[PASS] Legitimate child PID 33764 accepted its own BEGIN.`
+- Elevated power measurements A/B/C: `SYSTEM: None` before real work, repository NoNapp Agent's `SYSTEM` request while active, `SYSTEM: None` after forced child termination without END.
+- The script printed `Agent stopped.`, `[test] Installed agent restored: RUNNING` and returned the original parent PowerShell prompt.
+- **PASS for this Windows live denial and crash-recovery case**, not a generalized guarantee against all same-user spoofing or all Windows versions. PR #4 stays draft pending remaining integration/reliability gates.
