@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Auto', 'WindowsPowerShell', 'PowerShell7')]
-    [string]$Shell = 'Auto'
+    [string]$Shell = 'Auto',
+    [switch]$CustomPrompt
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -54,6 +55,11 @@ try {
     }
     if (-not $ready) { throw 'Feature agent not ready' }
     $load = '. ' + "'" + $hook.Replace("'","''") + "'" + ' -CliPath ' + "'" + $cli.Replace("'","''") + "'"
+    if ($CustomPrompt) {
+        # Define a custom prompt before loading the hook; the adapter must
+        # delegate to it instead of replacing its appearance.
+        $load = 'function global:prompt { "NoNappCustom> " }; ' + $load
+    }
     # A nested native PowerShell (-NoExit through &) can leave the parent
     # console without its prompt after the test exits. Use a separate
     # process/terminal window and wait for only that process, not its tree.
@@ -62,6 +68,8 @@ try {
     Write-Host "[test] Opening a separate disposable PowerShell window (-NoProfile): $shellExe"
     Write-Host '[test] The original window will wait here until the test window closes.'
     Write-Host '[test] In the new window, run Start-Sleep -Seconds 40 and inspect powercfg /requests from an elevated shell.'
+    if ($CustomPrompt) { Write-Host '[test] Custom prompt should display NoNappCustom> after loading the hook.' }
+    Write-Host '[test] Nested check: run $host.EnterNestedPrompt(); check SYSTEM held; type exit to leave nested prompt; check SYSTEM None.'
     Write-Host '[test] Type exit in the NEW test window to trigger agent restoration.'
     $testShell = Start-Process -FilePath $shellExe -ArgumentList @(
         '-NoLogo', '-NoProfile', '-NoExit', '-EncodedCommand', $encodedLoad
