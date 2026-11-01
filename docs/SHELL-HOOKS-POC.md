@@ -200,7 +200,7 @@ After updating to `e008ca4` and building Release Agent/CLI, the user ran `Test-I
 
 The user ran `Test-InteractivePowerShell.ps1 -Shell WindowsPowerShell -CustomPrompt`. The disposable Windows PowerShell 5.1 session displayed `NoNappCustom>` and entered `$host.EnterNestedPrompt()` successfully. Five elevated `powercfg /requests` observations were `SYSTEM: None` while idle, repository NoNapp Agent holding `SYSTEM` while nested, `SYSTEM: None` after exiting the nested prompt, NoNapp `SYSTEM` held during `Start-Sleep -Seconds 45`, and `SYSTEM: None` after the command. The launcher reported `Agent restored: RUNNING` and returned the original parent prompt. **PASS** for custom prompt preservation, nested hold and ordinary command lifecycle on Windows PowerShell 5.1. The distinct tests on PowerShell 7 and Windows PowerShell 5.1 are now complete; this does not yet cover prompts redefined after hook installation or debugger/unhandled-error paths.
 
-## Complex CMD / Clink scenario — pending Windows confirmation
+## Complex CMD / Clink scenario — Windows PASS (2026-11-02)
 
 After CI passes, from a normal PowerShell run `Test-InteractiveCMD.ps1 -ClinkExe "C:\Tools\clink\clink_x64.exe" -Scenario ComplexCMD` (after rebuilding Release Agent and CLI). This opt-in mode opens one disposable CMD with a temporary portable Clink profile, creates three temporary batch files and restores the installed NoNapp agent after the disposable CMD exits. It neither modifies global CMD AutoRun nor installs Clink.
 
@@ -216,3 +216,7 @@ echo %ERRORLEVEL%
 The first command sleeps 45 seconds inside a directly called batch. The second runs an inner `cmd.exe /D /C` that calls the same long task. At each command, elevated `powercfg /requests` should show the feature NoNapp Agent SYSTEM hold while the work runs and SYSTEM None when it returns to the interactive prompt. The failed batch returns exit code 7: `echo %ERRORLEVEL%` should show `7`. This tests Clink hooks alongside ProcessWatcher recognition of the inner `cmd.exe /C ...cmd` child, but does not prove all possible nested-batch lifetimes. Type `exit` at the test CMD prompt after all checks and confirm the original installed agent is restored to RUNNING.
 
 The `-Scenario Baseline` default and `-Sessions 2` existing tests remain unchanged. Run the two-session overlap test separately (not with ComplexCMD).
+
+### Actual Windows test results — 2026-11-02
+
+The user completed the isolated `-Scenario ComplexCMD` run with Clink v1.9.35, disposable CMD PID 12812. Release Agent/CLI builds and **61/61** deterministic tests passed. Both direct `long-task.cmd` and nested `nested-task.cmd` returned normally; elevated `powercfg /requests` showed the repository agent under SYSTEM while each was running and `SYSTEM: None` after each returned to CMD's idle prompt. `fail-task.cmd` returned exit code **7** and the interactive `echo %ERRORLEVEL%` displayed **7**. The launcher stopped the feature agent, restored the installed agent to RUNNING and returned the original PowerShell prompt. **PASS for these scenarios.** CI #148 succeeded. The displayed launcher banner prematurely expanded `%ERRORLEVEL%` to `0`; a subsequent test-only change in `11f6ca3` escapes the percent signs to preserve the literal instruction. It does not modify the guard mechanism.
