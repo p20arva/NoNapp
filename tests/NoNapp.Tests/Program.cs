@@ -22,6 +22,10 @@ Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /c \"C:\\Jobs\\long.bat\"")
 Check(ProcessClassifier.Classify("pwsh.exe", "pwsh -File C:\\Jobs\\long.ps1") == "powershell-script", "ps1 classification");
 Check(ProcessClassifier.Classify("python.exe", "python C:\\Jobs\\crawl.py") == "python-script", "python classification");
 Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /k") == null, "idle shell not classified");
+
+Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /D /C call \"C:\\Jobs\\nested-task.cmd\"") == "batch", "nested CMD batch classification");
+Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /D /C \"echo hello\"") == null, "plain nested CMD ignored by watcher");
+Check(ProcessClassifier.Classify("cmd.exe", "cmd.exe /D /K") == null, "interactive nested CMD ignored by watcher");
 Check(ShellControlServer.TryParse("BEGIN 123", out bool begin, out int pid) && begin && pid == 123, "valid BEGIN message");
 Check(ShellControlServer.TryParse("END 123", out begin, out pid) && !begin && pid == 123, "valid END message");
 Check(!ShellControlServer.TryParse("BEGIN -1", out _, out _), "reject negative PID");
