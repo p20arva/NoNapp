@@ -35,8 +35,13 @@ function global:PSConsoleHostReadLine {
 }
 
 function global:prompt {
-    $savedExitCode = $global:LASTEXITCODE
-    try { & $global:NoNappCliPath shell-end $PID 1>$null 2>$null } catch {}
-    $global:LASTEXITCODE = $savedExitCode
+    # EnterNestedPrompt/debugger interrupts the outer command; it does NOT
+    # finish it. Releasing here would allow sleep while that command is
+    # suspended in a nested prompt.
+    if ($NestedPromptLevel -eq 0) {
+        $savedExitCode = $global:LASTEXITCODE
+        try { & $global:NoNappCliPath shell-end $PID 1>$null 2>$null } catch {}
+        $global:LASTEXITCODE = $savedExitCode
+    }
     & $global:NoNappPreviousPrompt
 }
