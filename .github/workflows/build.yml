@@ -34,6 +34,9 @@ jobs:
             }
             Write-Host "PASS: $($script.Name)"
           }
+      - name: Verify reversible PowerShell profile manager
+        shell: pwsh
+        run: .\tests\manual\Test-PowerShellProfileManager.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
