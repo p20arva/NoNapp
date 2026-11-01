@@ -20,6 +20,20 @@ jobs:
         run: dotnet build src/NoNapp.Cli/NoNapp.Cli.csproj -c Release
       - name: Deterministic tests
         run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj -c Release
+      - name: Parse manual PowerShell test scripts
+        shell: pwsh
+        run: |
+          $scripts = Get-ChildItem tests/manual -Filter '*.ps1' -File
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$($script.Name): $_" }
+              throw "PowerShell parsing failed: $($script.Name)"
+            }
+            Write-Host "PASS: $($script.Name)"
+          }
       - name: Publish self-contained executables
         shell: pwsh
         run: |
