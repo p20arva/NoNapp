@@ -177,3 +177,17 @@ For a real Windows integration check, after Release Agent and CLI builds and a s
 ```
 
 This isolated script temporarily switches to the repository-built agent, launches a disposable PowerShell `-File` task recognized by ProcessWatcher, then sends a legitimate Shell Bridge BEGIN for the launching PowerShell PID. It prompts for four snapshots via **separate elevated PowerShell** `powercfg /requests`: **A** watcher alone = SYSTEM held; **B** watcher plus shell = held; **C** watcher terminated and swept while shell stays active = held; **D** shell END as last task = SYSTEM None. It stops test processes, stops the feature agent and restores the previously running installed agent. Do not run it from within a NoNapp manual test shell; leave other jobs idle during the snapshots. CI builds/tests and PowerShell syntax parse must pass before hardware testing. This manual test was completed on real Windows on 2026-11-02. The user built Agent and CLI Release, passed all 58/58 tests, and ran the script with a watched PowerShell -File process PID 33660. Four elevated powercfg /requests snapshots matched A/B/C/D: SYSTEM held for watcher-only, held with both sources, held after watcher ended while Shell Bridge was still active, then SYSTEM None after the shell END. The test harness printed `Installed agent restored: RUNNING`, cleanup completed, and the parent PowerShell prompt returned. **PASS** for this scenario. The process watcher and shell bridge keep distinct registrations in the shared TaskRegistry, with one visible guard request. Windows CI #130 succeeded.
+
+## Custom prompt and nested PowerShell prompt — pending real Windows validation
+
+The experimental PowerShell adapter now sends `shell-end` from its prompt wrapper only when `$NestedPromptLevel -eq 0`. A nested prompt suspends its outer command, so it must not clear that outer command's SYSTEM request. This has NOT yet been confirmed in real Windows console sessions.
+
+After successful CI, build the feature Agent and CLI Release, then launch a separate disposable PowerShell 7 session with:
+
+```powershell
+.\tests\manual\Test-InteractivePowerShell.ps1 -Shell PowerShell7 -CustomPrompt
+```
+
+The prompt in that new test window should show `NoNappCustom>`. At idle, elevated `powercfg /requests` should show no NoNapp SYSTEM request. In the disposable session enter `$host.EnterNestedPrompt()` (PowerShell's nested prompt). While inside it, check elevated `powercfg /requests`: it should show the repository NoNapp Agent under SYSTEM. Type `exit` **once** to return to the outer prompt; check elevated `powercfg /requests` again: it should show `SYSTEM: None`. Then run `Start-Sleep -Seconds 45` and verify the usual held/idle lifecycle. Finally type `exit` at the outer prompt and confirm the launcher restores the installed agent and original parent prompt. **Do not type `exit` in the original launching PowerShell.**
+
+Repeat using `-Shell WindowsPowerShell -CustomPrompt` only after the first host passes. Do not install this adapter in user PowerShell profiles yet. A custom prompt *redefined after* loading the adapter is not automatically rewrapped; that integration remains a separate gate.
