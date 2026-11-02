@@ -2,7 +2,10 @@
 -- No command text, history, or arguments are sent to NoNapp.
 -- Supports the official Clink onbeginedit/onendedit and os.getpid APIs.
 -- The manual harness sets NONAPP_CLI_PATH to its feature-branch CLI.
-local cli = os.getenv("NONAPP_CLI_PATH")
+-- The opt-in manager embeds an explicit installed CLI path in its managed
+-- copy. Temporary manual harnesses continue to override via environment.
+local embedded_cli = nil -- NONAPP_MANAGED_CLI_PATH
+local cli = os.getenv("NONAPP_CLI_PATH") or embedded_cli
 if not cli or cli == "" then
     local localappdata = os.getenv("LOCALAPPDATA")
     if localappdata then
