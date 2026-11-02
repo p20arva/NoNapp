@@ -43,6 +43,9 @@ jobs:
       - name: Fault-injection installer rollback (isolated)
         shell: pwsh
         run: .\tests\manual\Test-InstallerRollback.ps1
+      - name: Upgrade readiness preflight (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-UpgradeReadiness.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
