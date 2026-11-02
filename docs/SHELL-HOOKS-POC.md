@@ -292,3 +292,7 @@ git pull --ff-only
 ```
 
 Keep PR #4 draft; do not enable Clink in the persistent user scripts folder until live disposable test passes and production CLI/Agent deployment has an upgrade/rollback strategy.
+
+### Portable Clink live managed lifecycle PASS — 2026-11-02
+
+User executed `Test-ClinkManagedLifecycle.ps1 -ClinkExe 'C:\Tools\clink\clink_x64.exe'` after updating to `cbcc19a`. Disposable CMD reported Clink `v1.9.35.fa48d0` and `[NoNapp test] Clink hook active; CMD PID 4904`. During a single `timeout /t 45 /nobreak` command, elevated `powercfg /requests` showed `SYSTEM: None` before, `SYSTEM` held by `src\NoNapp.Agent\bin\Release\net10.0-windows\NoNapp.Agent.exe` with `NoNapp: a recognized task is running` during, and `SYSTEM: None` after. The managed Lua was enabled in the temporary directory, then disabled after disposable CMD exit, with `[PASS] Managed Clink Lua enabled for disposable CMD then removed after exit.` The script stopped the temporary feature Agent, restored the installed Agent to `RUNNING`, and returned the parent PowerShell prompt. Windows CI #206 succeeded on the same branch commit. **PASS: disposable Clink injection and real power-state A/B/C.** Automatic per-user Clink loading, installed feature-compatible Agent/CLI, version upgrade/rollback, and uninstall are still pending.
