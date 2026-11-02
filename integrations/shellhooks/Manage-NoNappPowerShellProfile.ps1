@@ -30,7 +30,9 @@ try {
 }
 finally { $sha.Dispose() }
 $stateFile = Join-Path $root ("profile-$id.json")
-$backupFile = Join-Path (Join-Path $root 'backups') ("profile-$id.bak")
+# Each successful new Enable gets its own immutable backup. Re-enabling after
+# Disable must never overwrite the older snapshot of the personal profile.
+$backupFile = Join-Path (Join-Path $root 'backups') ("profile-$id-" + [guid]::NewGuid().ToString('N') + '.bak')
 
 function Read-Profile([string]$path) {
     # Keep a real empty byte array when a profile does not exist. A PowerShell
