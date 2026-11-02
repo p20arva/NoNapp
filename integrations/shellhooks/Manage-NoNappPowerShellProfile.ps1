@@ -96,10 +96,12 @@ $marker = $profile.Text.Contains($start) -or $profile.Text.Contains($end)
 $hasState = [IO.File]::Exists($stateFile)
 $state = if ($hasState) { Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } else { $null }
 if ($Action -eq 'Status') {
-    Write-Host "[$Shell] $ProfilePath"
-    if ($hasState -and $marker) { Write-Host 'NoNapp: ENABLED (managed block present)' }
+    # Write-Output is deliberately used here rather than Write-Host:
+    # callers must be able to capture the state through the success pipeline.
+    Write-Output "[$Shell] $ProfilePath"
+    if ($hasState -and $marker) { Write-Output 'NoNapp: ENABLED (managed block present)' }
     elseif ($hasState -or $marker) { Write-Warning 'NoNapp journal/marker mismatch: review required.' }
-    else { Write-Host 'NoNapp: DISABLED' }
+    else { Write-Output 'NoNapp: DISABLED' }
     return
 }
 if ($Action -eq 'Enable') {
