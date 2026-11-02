@@ -27,6 +27,7 @@ try {
  $stop={throw 'Mutation must not happen.'}
  $start={throw 'Mutation must not happen.'}
  $agentStatus={param($exe)return 'Agent: STOPPED'}
+ $rejected=$false
  try{
   Invoke-NoNappAuthorizedRecovery -RecoveryRoot $recovery -InstallDir $install -HookStateRoot (Join-Path $root 'hooks') -CheckpointId $id -ExplicitlyAuthorized $false -ReadRunEntry $read -WriteRunEntry $write -GetAgentProcesses $processes -IsRunning $isRunning -StopAgent $stop -StartAgent $start -GetAgentStatus $agentStatus|Out-Null
  }catch{$rejected=$true}
