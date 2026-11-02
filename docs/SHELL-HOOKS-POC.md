@@ -262,3 +262,17 @@ Windows CI #186 succeeded on feature commit `6b8d4bd`, including the corrected c
 ### Windows PowerShell 5.1 managed-profile lifecycle result — 2026-11-02
 
 The user ran `Test-PowerShellProfileLifecycle.ps1 -Shell WindowsPowerShell` on Windows. A disposable new ConsoleHost explicitly loaded the managed temporary profile, showed `NoNappShellHooksActive=True`, preserved `NoNappProfile>`, and held the feature agent SYSTEM request during `Start-Sleep -Seconds 45`. Elevated `powercfg /requests` A/B/C showed `SYSTEM: None` / active feature NoNapp request / `SYSTEM: None`. The launcher printed `[PASS] Enabled temporary profile loaded the hook and preserved the custom prompt.`, disabled the managed block, printed `[PASS] WindowsPowerShell: managed temporary profile Enable, hook load, Disable, and fresh-session unload.`, restored installed agent to RUNNING, and returned the parent prompt. Both supported PowerShell generations now PASS the isolated explicit-load lifecycle. Automatic real `$PROFILE` startup loading and Clink opt-in remain unverified.
+
+## Experimental reversible Clink scripts-folder opt-in — pending Windows validation
+
+The new `integrations/shellhooks/Manage-NoNappClink.ps1` manages one `nonapp-managed.lua` file in an **explicitly selected, existing Clink scripts directory**. It has `Status`, `Enable` and `Disable` actions. `Enable` requires the path to a feature-compatible `NoNapp.Cli.exe`, writes an explicitly configured CLI path into a managed copy of the Lua adapter and records a checksum/journal under `%LOCALAPPDATA%\NoNapp\ShellHooks\Clink`. It never edits global CMD AutoRun, the PATH, existing Clink profiles, or other Lua files. An already-existing `nonapp-managed.lua` or a modified managed file is never overwritten/deleted. `Disable` removes only the exact checksum-verified managed file. This does **not** install or configure Clink itself; the selected directory must already be loaded by Clink. Do not use it on a real Clink directory until the isolated smoke tests pass and the installed agent/CLI versions are compatible.
+
+Isolated CI and Windows smoke test (no persistent shell configuration changes):
+
+```powershell
+cd "$HOME\Desktop\NoNapp"
+git pull --ff-only
+.\tests\manual\Test-NoNappClinkManager.ps1
+```
+
+The test checks initial Status, Enable, idempotent second Enable, checksum-preserving Disable, repeated Disable, unchanged third-party Lua script, collision refusal and protection against deleting an edited NoNapp script. It uses a unique temporary scripts directory and state root and removes both on exit. An end-to-end live Clink loading/unloading regression from a disposable Clink profile remains a separate gate.
