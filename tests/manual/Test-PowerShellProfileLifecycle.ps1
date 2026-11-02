@@ -152,7 +152,7 @@ exit 0
     if ((Get-Content -LiteralPath $disabledMarker -Raw).Trim() -ne 'PASS') {
         throw 'Post-disable process detected a loaded hook or modified personal prompt.'
     }
-    Write-Host "[PASS] $Shell: managed temporary profile Enable, hook load, Disable, and fresh-session unload."
+    Write-Host "[PASS] ${Shell}: managed temporary profile Enable, hook load, Disable, and fresh-session unload."
     $completed = $true
 }
 finally {
