@@ -172,6 +172,14 @@ try {
         ConfigureRun=((-not $SkipAutoStart) -and ((-not $hadAgent -and -not $hadCli) -or $hadRun))
         NewRunValue=('"' + $agent + '"')
     }
+    # Create a durable recovery point before modifying the installed binaries.
+    # Never delete it after a successful upgrade.
+    if ($hadAgent -and $hadCli) {
+        . (Join-Path $PSScriptRoot 'NoNapp.RecoveryCheckpoint.ps1')
+        $recoveryRoot=Join-Path $env:LOCALAPPDATA 'NoNapp\Recovery'
+        $checkpoint=New-NoNappRecoveryCheckpoint -InstallDir $installDir -RecoveryRoot $recoveryRoot -ReadRunEntry $readRun -IsRunning $isRunning
+        Write-Host "[install] Previous version checkpoint: $checkpoint"
+    }
     Invoke-NoNappInstallTransaction @args | Out-Host
     Write-Host "NoNapp installed: $installDir"
     Write-Host 'PowerShell and Clink hooks were NOT enabled.'
