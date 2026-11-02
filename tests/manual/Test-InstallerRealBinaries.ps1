@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [switch]$AllowAgentInterruption
+    [switch]$AllowAgentInterruption,
+    [switch]$TestCheckpointRecovery
 )
 $ErrorActionPreference = 'Stop'
 # Explicit opt-in: this live exercise must temporarily stop any installed
@@ -11,6 +12,7 @@ if (-not $AllowAgentInterruption) {
 }
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $repo 'installer/NoNapp.InstallTransaction.ps1')
+. (Join-Path $repo 'installer/NoNapp.RecoveryCheckpoint.ps1')
 $installedDir=Join-Path $env:LOCALAPPDATA 'Programs/NoNapp'
 $installedCli=Join-Path $installedDir 'NoNapp.Cli.exe'
 $installedAgent=Join-Path $installedDir 'NoNapp.Agent.exe'
@@ -21,6 +23,8 @@ $isolated=Join-Path $temp 'isolated-install'
 $firstBackup=Join-Path $temp 'backup-first'
 $upgradeBackup=Join-Path $temp 'backup-upgrade'
 $faultBackup=Join-Path $temp 'backup-fault'
+$versionBackup=Join-Path $temp 'backup-intermediate-version'
+$recoveryRoot=Join-Path $temp 'recovery'
 $sourceAgent=Join-Path $publishAgent 'NoNapp.Agent.exe'
 $sourceCli=Join-Path $publishCli 'NoNapp.Cli.exe'
 $tempAgent=Join-Path $isolated 'NoNapp.Agent.exe'
@@ -160,6 +164,52 @@ try {
         throw 'Isolated binary hashes not restored after injected failure.'
     }
     Write-Host '[PASS] Live injected failure: temporary executable backups restored, Agent restarted.'
+    if($TestCheckpointRecovery){
+        # The installed Agent has already been stopped and its on-disk files
+        # remain untouched. Use its real binaries as an alternate VERSION in
+        # the disposable installation, then restore the feature binaries.
+        if(-not [IO.File]::Exists($installedAgent) -or -not [IO.File]::Exists($installedCli)){
+            throw 'Real checkpoint test requires the original installed Agent/CLI pair.'
+        }
+        $originalRunPresent=$script:runExists
+        $originalRunValue=$script:runValue
+        $checkpoint=New-NoNappRecoveryCheckpoint -InstallDir $isolated -RecoveryRoot $recoveryRoot -ReadRunEntry $readRun -IsRunning $isRunning
+        $checkpointInfo=Test-NoNappRecoveryCheckpoint -Checkpoint $checkpoint -InstallDir $isolated
+        if(-not [bool]$checkpointInfo.AgentRunning -or [bool]$checkpointInfo.RunExists -ne [bool]$originalRunPresent){
+            throw 'Real checkpoint did not record the original running/startup state.'
+        }
+        $featureAgentHash=(Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash
+        $featureCliHash=(Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash
+        $otherAgentHash=(Get-FileHash -LiteralPath $installedAgent -Algorithm SHA256).Hash
+        $otherCliHash=(Get-FileHash -LiteralPath $installedCli -Algorithm SHA256).Hash
+        if($featureAgentHash -eq $otherAgentHash -and $featureCliHash -eq $otherCliHash){
+            throw 'Checkpoint round-trip needs two different actual binary versions. Installed and published versions have identical hashes.'
+        }
+        $previousArgs=$baseArgs.Clone()
+        $previousArgs.BackupDir=$versionBackup
+        $previousArgs.NewAgent=$installedAgent
+        $previousArgs.NewCli=$installedCli
+        Invoke-NoNappInstallTransaction @previousArgs | Out-Host
+        Assert-IsolatedAgent
+        if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $otherAgentHash -or
+           (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $otherCliHash){
+            throw 'Intermediate actual binary version was not deployed in the isolated installation.'
+        }
+        Write-Host '[PASS] Intermediate version: installed original binaries run from isolated directory.'
+        Restore-NoNappRecoveryCheckpoint -Checkpoint $checkpoint -InstallDir $isolated -RecoveryRoot $recoveryRoot -IsRunning $isRunning -StopAgent $stopAgent -StartAgent $startAgent -ReadRunEntry $readRun -WriteRunEntry $writeRun
+        Assert-IsolatedAgent
+        if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $featureAgentHash -or
+           (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $featureCliHash){
+            throw 'Post-success recovery did not restore checkpoint binary hashes.'
+        }
+        if($script:runExists -ne $originalRunPresent -or $script:runValue -ne $originalRunValue){
+            throw 'Post-success recovery did not restore simulated login startup.'
+        }
+        if(-not [IO.Directory]::Exists($checkpoint)){
+            throw 'Durable checkpoint disappeared after successful recovery.'
+        }
+        Write-Host '[PASS] Real checkpoint restored the original feature binaries and running/startup state.'
+    }
     $finished=$true
 } finally {
     # A successful transaction is not a successful test until its cleanup,
