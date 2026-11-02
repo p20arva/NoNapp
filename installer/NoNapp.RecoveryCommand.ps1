@@ -88,6 +88,80 @@ function Invoke-NoNappRecoveryPlan {
     }
 }
 
+function Assert-NoNappRecoveryConfirmation {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$CheckpointId,
+          [switch]$AllowAgentInterruption,
+          [string]$Confirmation)
+    if ($CheckpointId -cnotmatch '^[a-f0-9]{32}
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RecoveryRoot,
+          [Parameter(Mandatory)][string]$InstallDir,
+          [Parameter(Mandatory)][string]$HookStateRoot,
+          [Parameter(Mandatory)][string]$CheckpointId,
+          [Parameter(Mandatory)][bool]$ExplicitlyAuthorized,
+          [Parameter(Mandatory)][scriptblock]$ReadRunEntry,
+          [Parameter(Mandatory)][scriptblock]$WriteRunEntry,
+          [Parameter(Mandatory)][scriptblock]$GetAgentProcesses,
+          [Parameter(Mandatory)][scriptblock]$IsRunning,
+          [Parameter(Mandatory)][scriptblock]$StopAgent,
+          [Parameter(Mandatory)][scriptblock]$StartAgent,
+          [Parameter(Mandatory)][scriptblock]$GetAgentStatus)
+    if (-not $ExplicitlyAuthorized) {throw 'Restore requires explicit interruption authorization.'}
+    $selected=Resolve-NoNappRecoverySelection -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -CheckpointId $CheckpointId
+    $check=Test-NoNappUpgradeReadiness -InstallDir $InstallDir -HookStateRoot $HookStateRoot -ReadRunEntry $ReadRunEntry -GetAgentProcesses $GetAgentProcesses -GetAgentStatus $GetAgentStatus
+    if (-not $check.Ready) {throw ('Restore BLOCKED by readiness preflight: '+($check.Reasons -join '; '))}
+    # Preserve the version being replaced, including current Run state.
+    $safety=New-NoNappRecoveryCheckpoint -InstallDir $InstallDir -RecoveryRoot $RecoveryRoot -ReadRunEntry $ReadRunEntry -IsRunning $IsRunning
+    Write-Host "[recovery] Current installation checkpoint retained: $safety"
+    try {
+        # Verify the selected source a second time immediately before mutation.
+        $selected=Resolve-NoNappRecoverySelection -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -CheckpointId $CheckpointId
+        Restore-NoNappRecoveryCheckpoint -Checkpoint $selected.Directory -InstallDir $InstallDir -RecoveryRoot $RecoveryRoot -IsRunning $IsRunning -StopAgent $StopAgent -StartAgent $StartAgent -ReadRunEntry $ReadRunEntry -WriteRunEntry $WriteRunEntry
+        $after=Test-NoNappRecoveryCheckpoint -Checkpoint $selected.Directory -InstallDir $InstallDir
+        $shaAgent=(Get-FileHash -LiteralPath (Join-Path $InstallDir 'NoNapp.Agent.exe') -Algorithm SHA256).Hash
+        $shaCli=(Get-FileHash -LiteralPath (Join-Path $InstallDir 'NoNapp.Cli.exe') -Algorithm SHA256).Hash
+        if ($shaAgent -ne $after.AgentHash -or $shaCli -ne $after.CliHash) {
+            throw 'Restored executables do not match selected checkpoint hashes.'
+        }
+        $run=& $ReadRunEntry
+        if ([bool]$run.Exists -ne [bool]$after.RunExists -or
+            ([bool]$run.Exists -and [string]$run.Value -ne [string]$after.RunValue)) {
+            throw 'Restored login startup differs from selected checkpoint.'
+        }
+        $running=[bool](& $IsRunning (Join-Path $InstallDir 'NoNapp.Cli.exe'))
+        if ($running -ne [bool]$after.AgentRunning) {throw 'Restored Agent running state differs from selected checkpoint.'}
+        $processes=@(& $GetAgentProcesses)
+        if ($running -and $processes.Count -ne 1 -or -not $running -and $processes.Count -ne 0){
+            throw 'Restored Agent process count differs from checkpoint state.'
+        }
+        if ($running) {
+            $actual=[string]$processes[0].Path
+            if (-not $actual) {throw 'Cannot verify restored Agent process path.'}
+            if (-not [string]::Equals((Resolve-NoNappCanonicalPath $actual),
+                  (Resolve-NoNappCanonicalPath (Join-Path $InstallDir 'NoNapp.Agent.exe')),
+                  [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Unexpected restored Agent executable path.'
+            }
+        }
+        Write-Host '[PASS] Recovery applied and verified; safety checkpoint retained.'
+        return [pscustomobject]@{RestoredCheckpoint=$CheckpointId;PreviousVersionSafetyCheckpoint=$safety}
+    } catch {
+        throw "Recovery was not verified: $($_.Exception.Message). Current-version safety checkpoint remains: $safety. Inspect Agent status before further action."
+    }
+}
+) {
+        throw 'Recovery confirmation requires a valid 32-character checkpoint ID.'
+    }
+    if (-not $AllowAgentInterruption) {
+        throw 'Recovery apply requires -AllowAgentInterruption.'
+    }
+    if ($Confirmation -cne ('RESTORE ' + $CheckpointId)) {
+        throw 'Recovery apply requires the exact confirmation: RESTORE <checkpoint-id>.'
+    }
+    return $true
+}
+
 function Invoke-NoNappAuthorizedRecovery {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RecoveryRoot,
