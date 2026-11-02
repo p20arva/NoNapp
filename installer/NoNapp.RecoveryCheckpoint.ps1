@@ -71,13 +71,7 @@ function Restore-NoNappRecoveryCheckpoint {
    ConfigureRun=$true;NewRunValue=[string]$meta.RunValue;
    StartAfterInstall=[bool]$meta.AgentRunning
   }
-  # When the old Run key was absent, remove it after replacement via wrapped callback.
-  $restoreEntry=$WriteRunEntry
-  $exists=[bool]$meta.RunExists
-  $args.WriteRunEntry={
-   param([bool]$present,[string]$value)
-   & $restoreEntry $exists $value
-  }.GetNewClosure()
+  $args.RunEntryPresent=[bool]$meta.RunExists
   Invoke-NoNappInstallTransaction @args | Out-Host
   $restored=$true
   Write-Host 'PASS: previous executables, startup entry and Agent running state restored.'
