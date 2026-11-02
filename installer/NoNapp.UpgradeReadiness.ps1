@@ -70,7 +70,7 @@ function Test-NoNappUpgradeReadiness {
             if($valid){$result.Startup='CONFIGURED'}
             else{
                 $result.Startup='CUSTOM'
-                [void]$reasons.Add('HKCU Run NoNapp value is customized or points to a different executable.')
+                [void]$reasons.Add(('HKCU Run NoNapp value is customized or points to a different executable. Actual=[' + $value + '] Expected=[' + ('"' + $agent + '"') + '] (actual length=' + $value.Length + ', expected length=' + ('"' + $agent + '"').Length + ').'))
             }
         }else{$result.Startup='NOT CONFIGURED'}
     }catch{[void]$reasons.Add("Cannot inspect HKCU Run NoNapp entry: $($_.Exception.Message)")}
