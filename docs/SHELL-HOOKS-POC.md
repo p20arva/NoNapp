@@ -342,3 +342,5 @@ CI runs `tests/manual/Test-RecoveryCheckpoint.ps1` with temporary directories an
 # Only after List reports a VALID checkpoint:
 .\installer\Recovery-NoNapp.ps1 -Action Preview -CheckpointId '<id from List>'
 ```
+
+**Recovery read-only command local Windows PASS — 2026-11-02.** User ran `Test-RecoveryCommand.ps1` on branch `5da7c64` and obtained `PASS: recovery catalog, preview, checkpoint tamper, traversal and unauthorized restore rejection`. Next, `Recovery-NoNapp.ps1 -Action List` reported `[recovery] READ-ONLY. No Agent, installed file or registry changes.` and `[recovery] No completed checkpoints found.` This is expected prior to the first real installed-path upgrade. CI #296 had already passed. The user-facing restore/apply operation remains disabled; no production upgrade or rollback has been performed.
