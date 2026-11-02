@@ -61,6 +61,7 @@ function Restore-NoNappRecoveryCheckpoint {
  $meta=Test-NoNappRecoveryCheckpoint -Checkpoint $Checkpoint -InstallDir $InstallDir
  . (Join-Path $PSScriptRoot 'NoNapp.InstallTransaction.ps1')
  $temp=Join-Path $RecoveryRoot ('.restore-'+[guid]::NewGuid().ToString('N'))
+ $restored=$false
  try{
   $args=@{
    InstallDir=$InstallDir;NewAgent=(Join-Path $Checkpoint 'NoNapp.Agent.exe');
@@ -78,10 +79,11 @@ function Restore-NoNappRecoveryCheckpoint {
    & $restoreEntry $exists $value
   }.GetNewClosure()
   Invoke-NoNappInstallTransaction @args | Out-Host
+  $restored=$true
   Write-Host 'PASS: previous executables, startup entry and Agent running state restored.'
  }finally{
   # If the transaction says rollback incomplete retain its backup directory.
   # The caller must preserve this directory on error.
-  if($? -and [IO.Directory]::Exists($temp)){Remove-Item -LiteralPath $temp -Recurse -Force}
+  if($restored -and [IO.Directory]::Exists($temp)){Remove-Item -LiteralPath $temp -Recurse -Force}
  }
 }
