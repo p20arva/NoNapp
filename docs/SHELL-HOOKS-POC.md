@@ -221,7 +221,7 @@ The `-Scenario Baseline` default and `-Sessions 2` existing tests remain unchang
 
 The user completed the isolated `-Scenario ComplexCMD` run with Clink v1.9.35, disposable CMD PID 12812. Release Agent/CLI builds and **61/61** deterministic tests passed. Both direct `long-task.cmd` and nested `nested-task.cmd` returned normally; elevated `powercfg /requests` showed the repository agent under SYSTEM while each was running and `SYSTEM: None` after each returned to CMD's idle prompt. `fail-task.cmd` returned exit code **7** and the interactive `echo %ERRORLEVEL%` displayed **7**. The launcher stopped the feature agent, restored the installed agent to RUNNING and returned the original PowerShell prompt. **PASS for these scenarios.** CI #148 succeeded. The displayed launcher banner prematurely expanded `%ERRORLEVEL%` to `0`; a subsequent test-only change in `11f6ca3` escapes the percent signs to preserve the literal instruction. It does not modify the guard mechanism.
 
-## Opt-in PowerShell profile integration — experimental (pending Windows validation)
+## Opt-in PowerShell profile integration — isolated tests PASS, production opt-in pending
 
 The new `integrations/shellhooks/Manage-NoNappPowerShellProfile.ps1` offers `Status`, `Enable`, and `Disable` for **one explicit per-user ConsoleHost profile**, chosen using `-Shell PowerShell7` or `-Shell WindowsPowerShell`. Enable requires an explicit compatible `-CliPath` and writes a delimited managed block, a backup of the original profile (if present), and a journal under `%LOCALAPPDATA%\NoNapp\ShellHooks`. It does not modify registry, execution policy, global profiles or Clink. Disable removes only the original tracked block, leaving later personal edits intact, and refuses to overwrite changed or duplicated managed blocks. New ConsoleHost sessions pick up changes; existing sessions do not.
 
@@ -232,3 +232,9 @@ Example isolated developer check:
 ```powershell
 .\tests\manual\Test-PowerShellProfileManager.ps1
 ```
+
+### Isolated Windows test confirmation — 2026-11-02
+
+Windows CI #174 and the user's local PowerShell 7.6.9 test both passed the full `Test-PowerShellProfileManager.ps1` scenario on feature commit `5a4a778`: existing profile Enable, idempotent Enable, Disable retaining personal prompt and edits, idempotent Disable, initially missing WindowsPowerShell profile Enable/Disable, second Enable with a distinct immutable backup, and refusal to remove a manually altered managed block. The exact final test line was `PASS: existing and missing profiles; idempotence; user edits; tamper rejection`.
+
+All operations in the local test targeted a unique temporary profile and temporary state directory. They do NOT validate live auto-loading from the user's actual `$PROFILE`, installing matching production CLI/Agent binaries, or a Clink installation/uninstallation. Those remain gating tests; keep PR #4 draft and do not enable hooks permanently yet.
