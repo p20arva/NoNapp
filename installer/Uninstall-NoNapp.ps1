@@ -1,37 +1,39 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param([switch]$KeepLogs)
-
-$ErrorActionPreference = 'Stop'
-$installDir = Join-Path $env:LOCALAPPDATA 'Programs\NoNapp'
-$cli = Join-Path $installDir 'NoNapp.Cli.exe'
-$runRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-
-# Stop first. If stop fails, preserve both installed files and login auto-start.
-if (Test-Path -LiteralPath $cli) {
+$ErrorActionPreference='Stop'
+$installDir=Join-Path $env:LOCALAPPDATA 'Programs\NoNapp'
+$cli=Join-Path $installDir 'NoNapp.Cli.exe'
+$agent=Join-Path $installDir 'NoNapp.Agent.exe'
+$runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$hookRoot=Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks'
+# Stop before removal, and never erase live managed hook journals or personal logs.
+if ([IO.Directory]::Exists($hookRoot)) {
+    $profiles=@(Get-ChildItem -LiteralPath $hookRoot -Filter 'profile-*.json' -File)
+    $clinkJournal=Join-Path $hookRoot 'Clink\clink-managed.json'
+    if ($profiles.Count -gt 0 -or [IO.File]::Exists($clinkJournal)) {
+        throw 'Active managed shell hooks found. Disable them explicitly before uninstalling NoNapp.'
+    }
+}
+if (Test-Path -LiteralPath $cli -PathType Leaf) {
     & $cli stop | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw 'NoNapp failed to stop; installation and login auto-start were left untouched.'
-    }
+    if ($LASTEXITCODE -ne 0) {throw 'Agent could not stop; files and startup entry unchanged.'}
 }
-# Do not delete the executable while an agent might still be running.
-$agents = @(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue)
-if ($agents.Count -ne 0) {
-    throw 'A NoNapp.Agent process is still present. Installation and login auto-start were left untouched.'
+if (@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'NoNapp.Agent still running; files and startup entry unchanged.'
 }
-
-# Remove only the NoNapp startup entry and installed files.
-# This leaves unrelated HKCU Run values and Windows power settings unchanged.
-if (Test-Path -LiteralPath $runRegPath) {
-    Remove-ItemProperty -Path $runRegPath -Name 'NoNapp' -ErrorAction SilentlyContinue
+# Leave unknown installed-directory files untouched rather than deleting recursively.
+foreach ($file in @($cli,$agent)) {
+    if ([IO.File]::Exists($file)) {Remove-Item -LiteralPath $file -Force}
 }
-if (Test-Path -LiteralPath $installDir) {
-    Remove-Item -LiteralPath $installDir -Recurse -Force
+if (Test-Path -LiteralPath $installDir -PathType Container) {
+    if (@(Get-ChildItem -LiteralPath $installDir -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $installDir -Force
+    } else {Write-Warning 'Unknown files remain in installation directory and were preserved.'}
 }
-if (-not $KeepLogs) {
-    $logDir = Join-Path $env:LOCALAPPDATA 'NoNapp'
-    if (Test-Path -LiteralPath $logDir) {
-        Remove-Item -LiteralPath $logDir -Recurse -Force
-    }
+if (Test-Path -LiteralPath $runKey) {
+    Remove-ItemProperty -Path $runKey -Name 'NoNapp' -ErrorAction SilentlyContinue
 }
-Write-Host 'NoNapp removed for this user.'
+# Logs, shell-hook backups and state retained for recovery. -KeepLogs remains
+# accepted for backward compatibility; no user data is deleted by default.
+Write-Host 'NoNapp installed executables and login startup removed; logs and shell-hook state preserved.'
