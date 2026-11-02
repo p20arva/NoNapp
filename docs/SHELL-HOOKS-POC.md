@@ -239,7 +239,7 @@ Windows CI #174 and the user's local PowerShell 7.6.9 test both passed the full 
 
 All operations in the local test targeted a unique temporary profile and temporary state directory. They do NOT validate live auto-loading from the user's actual `$PROFILE`, installing matching production CLI/Agent binaries, or a Clink installation/uninstallation. Those remain gating tests; keep PR #4 draft and do not enable hooks permanently yet.
 
-## Disposable profile load/unload lifecycle — pending live verification
+## Disposable profile load/unload lifecycle — PowerShell 7 PASS, Windows PowerShell 5.1 pending
 
 `tests/manual/Test-PowerShellProfileLifecycle.ps1` uses a unique temporary profile and state directory, the repository-built Agent/CLI, and separately launched disposable ConsoleHost windows. It calls `Manage-NoNappPowerShellProfile.ps1` Enable/Status/Disable, explicitly sources the **temporary** managed profile in a fresh ConsoleHost started with `-NoProfile`, verifies the NoNapp hook and preserved `NoNappProfile>` custom prompt, and verifies byte-exact restoration plus an absent hook after Disable in another fresh process. It restores any previously-running installed agent and does not touch the real `$PROFILE` or registry. This deliberately tests loading the managed profile **by explicit dot-source**, not automatic PowerShell startup-profile discovery; automatic loading with a real profile location is still a separate acceptance gate.
 
@@ -254,3 +254,7 @@ dotnet build .\src\NoNapp.Cli -c Release
 ```
 
 In the disposable `NoNappProfile>` console, run `Start-Sleep -Seconds 45`. Check elevated `powercfg /requests` during the command (feature agent `SYSTEM` held) and after it returns to idle (`SYSTEM: None`). Close the disposable console with `exit`. The launcher then disables the temporary profile, launches a second process to verify the hook is absent while the custom prompt remains, and restores the installed agent. If the script errors, it preserves the temporary directory for inspection instead of pretending cleanup succeeded. Repeat with `-Shell WindowsPowerShell` only after the first host passes.
+
+### PowerShell 7 managed-profile lifecycle result — 2026-11-02
+
+Windows CI #186 succeeded on feature commit `6b8d4bd`, including the corrected capturable Status output and profile-manager smoke test. On the user's Windows PowerShell 7.6.9 host, `Test-PowerShellProfileLifecycle.ps1 -Shell PowerShell7` completed successfully using a unique temporary profile and state directory. Fresh temporary ConsoleHost output reported `Managed temporary profile loaded. NoNappShellHooksActive=True.` and displayed the preserved custom `NoNappProfile>` prompt. Elevated `powercfg /requests` measurements were A (idle) `SYSTEM: None`, B (during `Start-Sleep -Seconds 45`) NoNapp feature Agent SYSTEM active, C (after command) `SYSTEM: None`. Launcher printed `[PASS] Enabled temporary profile loaded the hook and preserved the custom prompt.`, `DISABLED`, `[PASS] PowerShell7: managed temporary profile Enable, hook load, Disable, and fresh-session unload.`, `Installed agent restored: RUNNING`, and `Launcher cleanup finished`. **PASS for explicit temporary profile loading/unloading**; does not validate automatic `$PROFILE` discovery or permanent hooks. Repeat for Windows PowerShell 5.1 next.
