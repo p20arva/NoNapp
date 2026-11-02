@@ -276,3 +276,19 @@ git pull --ff-only
 ```
 
 The test checks initial Status, Enable, idempotent second Enable, checksum-preserving Disable, repeated Disable, unchanged third-party Lua script, collision refusal and protection against deleting an edited NoNapp script. It uses a unique temporary scripts directory and state root and removes both on exit. An end-to-end live Clink loading/unloading regression from a disposable Clink profile remains a separate gate.
+
+### Clink manager local PASS and disposable CMD lifecycle — 2026-11-02
+
+User executed `Test-NoNappClinkManager.ps1` in Windows PowerShell 5.1 on branch `95011a5`. It returned `PASS: Clink opt-in enable/status/disable, idempotence, collisions and tamper preservation`. CI #202 also passed. The generated managed Lua initializer contained the expected absolute feature CLI path. This confirms **isolated manager behavior**, not CMD injection or persistent installation.
+
+`tests/manual/Test-ClinkManagedLifecycle.ps1` now opens one disposable CMD process using the known portable Clink executable (default `C:\Tools\clink\clink_x64.exe`) and a managed Lua file in a temporary scripts directory. It explicitly unsets `NONAPP_CLI_PATH` in the child environment so the embedded managed CLI path is exercised, sets `CLINK_NOAUTORUN=1`, and runs Clink `inject --scripts ... --profile ...` without registry/AutoRun/PATH changes. The test starts the feature Agent while preserving/restoring the previously installed agent, checks manager enable/status and disable/status, and cleans up only its temporary state. Before the user enters `exit` in disposable CMD, they must verify the Clink hook-active banner and inspect elevated `powercfg /requests`: idle SYSTEM None, during `timeout /t 45 /nobreak` SYSTEM held by feature NoNapp Agent, after command SYSTEM None. The script's PASS means managed script enable/disable succeeded; **operator-reported banner and A/B/C power measurements are required** before claiming end-to-end success.
+
+After Windows CI succeeds, use:
+
+```powershell
+cd "$HOME\Desktop\NoNapp"
+git pull --ff-only
+.\tests\manual\Test-ClinkManagedLifecycle.ps1 -ClinkExe 'C:\Tools\clink\clink_x64.exe'
+```
+
+Keep PR #4 draft; do not enable Clink in the persistent user scripts folder until live disposable test passes and production CLI/Agent deployment has an upgrade/rollback strategy.
