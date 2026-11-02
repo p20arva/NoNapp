@@ -52,6 +52,9 @@ jobs:
       - name: Recovery command catalog and preview (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryCommand.ps1
+      - name: Recovery consent isolated test
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryConsent.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
