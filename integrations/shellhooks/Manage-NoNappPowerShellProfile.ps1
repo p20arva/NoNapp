@@ -61,13 +61,28 @@ function To-Bytes($profile,[string]$text) {
 function Safe-Write([string]$path,[byte[]]$bytes) {
     $parent=[IO.Path]::GetDirectoryName($path)
     if (-not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
-    $tmp=Join-Path $parent ('.nonapp-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $token=[guid]::NewGuid().ToString('N')
+    $tmp=Join-Path $parent ('.nonapp-' + $token + '.tmp')
+    $replacedBackup=Join-Path $parent ('.nonapp-' + $token + '.replaced.bak')
+    $completed=$false
     try {
         [IO.File]::WriteAllBytes($tmp,$bytes)
-        if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp,$path,$null) }
+        if ([IO.File]::Exists($path)) {
+            # File.Replace requires a nonempty backup path in some runtimes.
+            # Use a sibling file on the same volume so replacement is atomic.
+            [IO.File]::Replace($tmp,$path,$replacedBackup)
+        }
         else { [IO.File]::Move($tmp,$path) }
+        $completed=$true
     }
-    finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+    finally {
+        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+        # Keep a replacement backup if the operation failed: it may be useful
+        # for manual recovery. On success the separate journal backup remains.
+        if ($completed -and [IO.File]::Exists($replacedBackup)) {
+            [IO.File]::Delete($replacedBackup)
+        }
+    }
 }
 function Quote-PS([string]$value) { return "'" + $value.Replace("'","''") + "'" }
 
