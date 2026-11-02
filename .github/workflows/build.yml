@@ -46,6 +46,9 @@ jobs:
       - name: Upgrade readiness preflight (isolated)
         shell: pwsh
         run: .\tests\manual\Test-UpgradeReadiness.ps1
+      - name: Durable recovery checkpoint restore (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryCheckpoint.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
