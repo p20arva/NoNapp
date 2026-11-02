@@ -14,6 +14,7 @@ function Invoke-NoNappInstallTransaction {
         [Parameter(Mandatory)][scriptblock]$ReadRunEntry,
         [Parameter(Mandatory)][scriptblock]$WriteRunEntry,
         [bool]$ConfigureRun = $true,
+        [bool]$StartAfterInstall = $true,
         [string]$NewRunValue,
         [ValidateSet('None','BeforeStop','AfterAgentCopy','AfterCliCopy','AfterRunEntry','AfterStart')]
         [string]$InjectFault='None'
@@ -63,10 +64,14 @@ function Invoke-NoNappInstallTransaction {
             & $WriteRunEntry $true $NewRunValue
         }
         if ($InjectFault -eq 'AfterRunEntry') {throw 'Injected failure: AfterRunEntry'}
-        & $StartAgent $targetCli
-        if (-not [bool](& $IsRunning $targetCli)) {throw 'New Agent did not report RUNNING.'}
+        if ($StartAfterInstall) {
+            & $StartAgent $targetCli
+            if (-not [bool](& $IsRunning $targetCli)) {throw 'New Agent did not report RUNNING.'}
+        } elseif ([bool](& $IsRunning $targetCli)) {
+            throw 'New Agent unexpectedly started despite requested STOPPED state.'
+        }
         if ($InjectFault -eq 'AfterStart') {throw 'Injected failure: AfterStart'}
-        Write-Output 'PASS: deployment transaction installed Agent/CLI and verified RUNNING.'
+        Write-Output ('PASS: deployment transaction installed Agent/CLI and verified ' + $(if ($StartAfterInstall) {'RUNNING'} else {'STOPPED'}) + '.')
     }
     catch {
         $originalError=$_.Exception.Message
