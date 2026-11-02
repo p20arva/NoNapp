@@ -37,6 +37,9 @@ jobs:
       - name: Verify reversible PowerShell profile manager
         shell: pwsh
         run: .\tests\manual\Test-PowerShellProfileManager.ps1
+      - name: Verify opt-in Clink script manager
+        shell: pwsh
+        run: .\tests\manual\Test-NoNappClinkManager.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
