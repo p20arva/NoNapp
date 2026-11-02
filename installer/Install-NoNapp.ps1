@@ -83,53 +83,74 @@ try {
         Write-Host 'Installed binaries, agent state, login startup and shell hooks were not modified.'
         return
     }
-    if ($hadAgent) { Copy-Item -LiteralPath $agent -Destination (Join-Path $backup 'NoNapp.Agent.exe') }
-    if ($hadCli) { Copy-Item -LiteralPath $cli -Destination (Join-Path $backup 'NoNapp.Cli.exe') }
-    if ($wasRunning) { Invoke-Cli $cli 'stop' }
-    if (Test-Running) { throw 'An agent is still running; installation untouched.' }
-    $didMutate = $true
-    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-    Copy-Item -LiteralPath $newAgent -Destination $agent -Force
-    Copy-Item -LiteralPath $newCli -Destination $cli -Force
-    if (-not $SkipAutoStart) {
-        New-Item -Path $runRegPath -Force | Out-Null
-        New-ItemProperty -Path $runRegPath -Name 'NoNapp' -PropertyType String -Value ('"' + $agent + '"') -Force | Out-Null
+    # Shared transaction is exercised by an isolated fault-injection test harness.
+    . (Join-Path $PSScriptRoot 'NoNapp.InstallTransaction.ps1')
+    $readRun = {
+        $exists = $false
+        $value = ''
+        if (Test-Path -LiteralPath $runRegPath) {
+            $reg = Get-ItemProperty -LiteralPath $runRegPath
+            $exists = $reg.PSObject.Properties.Name -contains 'NoNapp'
+            if ($exists) { $value = [string]$reg.NoNapp }
+        }
+        return @{Exists=$exists; Value=$value}
     }
-    Invoke-Cli $cli 'start'
-    if ((& $cli status | Out-String).Trim() -ne 'Agent: RUNNING') { throw 'New Agent status did not report RUNNING.' }
-    Write-Host "PASS: NoNapp installed and running: $installDir"
-    Write-Host 'Shell hooks were not enabled. Existing Clink/PowerShell settings were not changed.'
-} catch {
-    $cause = $_
-    if ($didMutate) {
-        $rollbackErrors = New-Object System.Collections.Generic.List[string]
+    $writeRun = {
+        param([bool]$present,[string]$value)
+        if ($present) {
+            New-Item -Path $runRegPath -Force | Out-Null
+            New-ItemProperty -Path $runRegPath -Name 'NoNapp' -PropertyType String -Value $value -Force | Out-Null
+        } elseif (Test-Path -LiteralPath $runRegPath) {
+            Remove-ItemProperty -Path $runRegPath -Name 'NoNapp' -ErrorAction SilentlyContinue
+        }
+    }
+    $isRunning = {
+        param([string]$cliPath)
+        if (-not [IO.File]::Exists($cliPath)) { return $false }
+        $status=(& $cliPath status | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot query NoNapp Agent status.' }
+        return $status -eq 'Agent: RUNNING'
+    }
+    $stop = {
+        param([string]$cliPath)
+        & $cliPath stop | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw 'NoNapp Agent stop failed.' }
+    }
+    $startAgent = {
+        param([string]$cliPath)
+        # CLI can launch a child inheriting handles; invoke start as a detached
+        # process, then poll independently through IsRunning.
+        $started=Start-Process -FilePath $cliPath -ArgumentList 'start' -WorkingDirectory (Split-Path -Parent $cliPath) -PassThru
+        if ($null -eq $started) { throw 'CLI start failed to launch.' }
         try {
-            if ([IO.File]::Exists($cli)) { Invoke-Cli $cli 'stop' }
-            if (Test-Running) { throw 'Agent is still running; cannot safely restore executable files.' }
-        } catch { [void]$rollbackErrors.Add("Stop: $($_.Exception.Message)") }
-        if (-not (Test-Running)) {
-            try { Restore-File 'NoNapp.Agent.exe' $hadAgent; Restore-File 'NoNapp.Cli.exe' $hadCli }
-            catch { [void]$rollbackErrors.Add("Restore binaries: $($_.Exception.Message)") }
-        }
-        try { Restore-RunEntry } catch { [void]$rollbackErrors.Add("Restore login startup: $($_.Exception.Message)") }
-        if ($wasRunning -and $hadCli -and -not (Test-Running)) {
-            try { Invoke-Cli $cli 'start' } catch { [void]$rollbackErrors.Add("Restart previous agent: $($_.Exception.Message)") }
-        }
-        if (-not $hadInstallDirectory -and [IO.Directory]::Exists($installDir)) {
-            if (@(Get-ChildItem -LiteralPath $installDir -Force).Count -eq 0) { Remove-Item -LiteralPath $installDir -Force }
-        }
-        if ($rollbackErrors.Count -gt 0) {
-            throw "Installation failed: $($cause.Exception.Message). Rollback INCOMPLETE: $($rollbackErrors -join '; '). Temporary backups: $stage"
-        }
-        Write-Warning 'Deployment failed; previous binaries, login entry and prior running state were restored.'
-    } elseif ($wasRunning -and -not (Test-Running) -and $hadCli) {
-        # A stop can complete before an exception (e.g. process check); restore it.
-        try { Invoke-Cli $cli 'start' } catch { Write-Warning "Could not restart previous agent: $($_.Exception.Message)" }
+            $ready=$false
+            for($attempt=0;$attempt -lt 40;$attempt++) {
+                if (& $isRunning $cliPath) {$ready=$true;break}
+                if ($started.HasExited -and $started.ExitCode -ne 0) { break }
+                Start-Sleep -Milliseconds 150
+            }
+            if (-not $ready) { throw 'Agent startup not confirmed.' }
+        } finally { $started.Dispose() }
     }
-    throw $cause
+    $args = @{
+        InstallDir=$installDir
+        NewAgent=$newAgent
+        NewCli=$newCli
+        BackupDir=$backup
+        IsRunning=$isRunning
+        StopAgent=$stop
+        StartAgent=$startAgent
+        ReadRunEntry=$readRun
+        WriteRunEntry=$writeRun
+        ConfigureRun=(-not $SkipAutoStart)
+        NewRunValue=('"' + $agent + '"')
+    }
+    Invoke-NoNappInstallTransaction @args | Out-Host
+    Write-Host "NoNapp installed: $installDir"
+    Write-Host 'PowerShell and Clink hooks were NOT enabled.'
+} catch {
+    throw
+
 } finally {
-    # Preserve staged original binaries on an incomplete rollback.
-    if (-not ($rollbackErrors -and $rollbackErrors.Count -gt 0)) {
-        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
-    }
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
