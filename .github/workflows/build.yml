@@ -49,6 +49,9 @@ jobs:
       - name: Durable recovery checkpoint restore (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryCheckpoint.ps1
+      - name: Recovery command catalog and preview (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryCommand.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
