@@ -1,6 +1,30 @@
 #Requires -Version 5.1
 # Pure, read-only preflight. All external state is supplied by caller callbacks
 # so this exact decision logic can be tested without registry/process mutations.
+# Compare actual executable files, not textual 8.3 / long Windows path spellings.
+# GetFullPath alone does not guarantee expansion of short directory names.
+function Resolve-NoNappCanonicalPath([string]$value) {
+    $full=[IO.Path]::GetFullPath($value)
+    if(-not [IO.File]::Exists($full)){throw 'Executable path does not exist.'}
+    if(-not ('NoNappPathCanonicalization' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class NoNappPathCanonicalization {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint GetLongPathName(string shortPath, StringBuilder longPath, uint capacity);
+}
+'@
+    }
+    $buffer=New-Object System.Text.StringBuilder 32768
+    $count=[NoNappPathCanonicalization]::GetLongPathName($full,$buffer,[uint32]$buffer.Capacity)
+    if($count -eq 0 -or $count -ge $buffer.Capacity){
+        throw 'Windows could not expand executable path; refusing ambiguous startup entry.'
+    }
+    return [IO.Path]::GetFullPath($buffer.ToString())
+}
+
 function Test-NoNappUpgradeReadiness {
     [CmdletBinding()]
     param(
@@ -65,12 +89,24 @@ function Test-NoNappUpgradeReadiness {
         if($null -eq $run -or $null -eq $run.Exists){throw 'Could not read Run entry state.'}
         if([bool]$run.Exists){
             $value=[string]$run.Value
-            $valid=[string]::Equals($value,('"' + $agent + '"'),[StringComparison]::OrdinalIgnoreCase) -or
-                [string]::Equals($value,$agent,[StringComparison]::OrdinalIgnoreCase)
+            $candidate=$value
+            if($value.Length -ge 2 -and $value[0] -eq '"' -and $value[$value.Length-1] -eq '"'){
+                $candidate=$value.Substring(1,$value.Length-2)
+            }
+            $valid=$false
+            try {
+                if($candidate.Contains('"')) {throw 'Embedded quotes or arguments are not allowed.'}
+                $actualExecutable=Resolve-NoNappCanonicalPath $candidate
+                $expectedExecutable=Resolve-NoNappCanonicalPath $agent
+                $valid=[string]::Equals($actualExecutable,$expectedExecutable,[StringComparison]::OrdinalIgnoreCase)
+            } catch {
+                # An inaccessible/ambiguous startup executable must remain blocked.
+                $valid=$false
+            }
             if($valid){$result.Startup='CONFIGURED'}
             else{
                 $result.Startup='CUSTOM'
-                [void]$reasons.Add(('HKCU Run NoNapp value is customized or points to a different executable. Actual=[' + $value + '] Expected=[' + ('"' + $agent + '"') + '] (actual length=' + $value.Length + ', expected length=' + ('"' + $agent + '"').Length + ').'))
+                [void]$reasons.Add('HKCU Run NoNapp value is customized, invalid, or targets a different executable.')
             }
         }else{$result.Startup='NOT CONFIGURED'}
     }catch{[void]$reasons.Add("Cannot inspect HKCU Run NoNapp entry: $($_.Exception.Message)")}
