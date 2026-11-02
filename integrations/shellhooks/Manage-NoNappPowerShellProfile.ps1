@@ -33,7 +33,10 @@ $stateFile = Join-Path $root ("profile-$id.json")
 $backupFile = Join-Path (Join-Path $root 'backups') ("profile-$id.bak")
 
 function Read-Profile([string]$path) {
-    [byte[]]$bytes = if ([IO.File]::Exists($path)) { [IO.File]::ReadAllBytes($path) } else { @() }
+    # Keep a real empty byte array when a profile does not exist. A PowerShell
+    # assignment from a branch producing @() instead yields $null.
+    [byte[]]$bytes = [byte[]]::new(0)
+    if ([IO.File]::Exists($path)) { $bytes = [IO.File]::ReadAllBytes($path) }
     if ($bytes.Length -ge 2 -and $bytes[0] -eq 255 -and $bytes[1] -eq 254) {
         $encoding = New-Object System.Text.UnicodeEncoding($false, $true, $true)
         [byte[]]$bom=@(255,254); $offset=2
