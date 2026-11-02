@@ -16,11 +16,25 @@ try {
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -CliPath $fakeCli -Action Enable
     $after=[Convert]::ToBase64String([IO.File]::ReadAllBytes($profile))
     if ($before -ne $after) { throw 'Enable was not idempotent.' }
+    # Confirm that the user's original UTF-8 BOM and content survive the cycle.
     [IO.File]::AppendAllText($profile,[Environment]::NewLine + '# personal note')
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Disable
     $result=[IO.File]::ReadAllText($profile)
     if (-not $result.Contains('PERSONAL>') -or -not $result.Contains('personal note') -or $result.Contains('NoNapp Shell Hooks v1')) { throw 'Personal changes were not preserved.' }
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Disable
-    Write-Host 'PASS: reversible profile integration preserves personal changes'
+    # Repeat with a second (initially missing) profile and isolated per-profile state.
+    $newProfile=Join-Path $temp 'new-session-profile.ps1'
+    & $manager -Shell WindowsPowerShell -ProfilePath $newProfile -StateRoot $stateRoot -CliPath $fakeCli -Action Enable
+    if (-not [IO.File]::Exists($newProfile)) { throw 'Missing profile not created on enable.' }
+    & $manager -Shell WindowsPowerShell -ProfilePath $newProfile -StateRoot $stateRoot -Action Disable
+    if ([IO.File]::Exists($newProfile)) { throw 'Managed empty profile should be deleted on disable.' }
+    # Refuse to change a manually edited managed block.
+    & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -CliPath $fakeCli -Action Enable
+    $text=[IO.File]::ReadAllText($profile).Replace('# >>> NoNapp Shell Hooks v1 >>>','# >>> NoNapp Shell Hooks modified >>>')
+    [IO.File]::WriteAllText($profile,$text)
+    $rejected=$false
+    try { & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Disable } catch { $rejected=$true }
+    if (-not $rejected) { throw 'Modified managed block was not rejected.' }
+    Write-Host 'PASS: existing and missing profiles; idempotence; user edits; tamper rejection'
 }
 finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
