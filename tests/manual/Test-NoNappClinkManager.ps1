@@ -15,7 +15,12 @@ try {
  if($s -notmatch 'DISABLED'){throw 'Initial status mismatch'}
  & $manager -Action Enable -ScriptsDirectory $scripts -StateRoot $state -CliPath $cli
  if(-not [IO.File]::Exists($target)){throw 'Managed Lua missing'}
- if(-not ([IO.File]::ReadAllText($target).Contains($cli))){throw 'Managed Lua lacks explicit CLI path'}
+ $managedLua=[IO.File]::ReadAllText($target)
+ $expectedPath=[IO.Path]::GetFullPath($cli)
+ $embeddedLine=($managedLua -split '\r?\n' | Where-Object {$_ -like 'local embedded_cli*'} | Select-Object -First 1)
+ Write-Host "[test] Expected CLI path: $expectedPath"
+ Write-Host "[test] Managed initializer: $embeddedLine"
+ if(-not $managedLua.Contains($expectedPath)){throw 'Managed Lua lacks explicit CLI path'}
  $bytes=[Convert]::ToBase64String([IO.File]::ReadAllBytes($target))
  $s=(& $manager -Action Status -ScriptsDirectory $scripts -StateRoot $state|Out-String)
  if($s -notmatch 'ENABLED'){throw 'Enabled status mismatch'}
