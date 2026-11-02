@@ -12,20 +12,21 @@ try{
  [IO.File]::WriteAllText($cli,'test cli')
  $script:run=@{Exists=$true;Value=('"'+$agent+'"')}
  $script:proc=@([pscustomobject]@{Path=$agent})
- $script:status='Agent: RUNNING'
+ $script:agentStatus='Agent: RUNNING'
  $read={return $script:run}
  $procs={return $script:proc}
- $status={param($exe) return $script:status}
+ $statusProbe={param($exe) return $script:agentStatus}
  function Probe {
-  return Test-NoNappUpgradeReadiness -InstallDir $install -HookStateRoot $hooks -ReadRunEntry $read -GetAgentProcesses $procs -GetAgentStatus $status
+  return Test-NoNappUpgradeReadiness -InstallDir $install -HookStateRoot $hooks -ReadRunEntry $read -GetAgentProcesses $procs -GetAgentStatus $statusProbe
  }
- if(-not (Probe).Ready){throw 'Expected valid installation to pass.'}
- $script:status='Agent: STOPPED'
+ $baseline=Probe
+ if(-not $baseline.Ready){throw ('Expected valid installation to pass. Reasons: ' + ($baseline.Reasons -join '; '))}
+ $script:agentStatus='Agent: STOPPED'
  $script:proc=@()
  if(-not (Probe).Ready){throw 'Expected stopped installation to pass.'}
  $script:proc=@([pscustomobject]@{Path=$agent})
  if((Probe).Ready){throw 'Stopped/running mismatch was not blocked.'}
- $script:status='Agent: RUNNING'
+ $script:agentStatus='Agent: RUNNING'
  $script:proc=@([pscustomobject]@{Path=(Join-Path $root 'rogue.exe')})
  if((Probe).Ready){throw 'Other Agent path not blocked.'}
  $script:proc=@([pscustomobject]@{Path=$agent},[pscustomobject]@{Path=$agent})
