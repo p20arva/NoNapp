@@ -162,14 +162,30 @@ try {
     Write-Host '[PASS] Live injected failure: temporary executable backups restored, Agent restarted.'
     $finished=$true
 } finally {
+    # A successful transaction is not a successful test until its cleanup,
+    # initial Agent state, installed file hashes and real Run entry are proven.
+    $cleanupErrors=New-Object 'System.Collections.Generic.List[string]'
     if($tempAgentMayRun){
         try {
             $running=@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue)
             if($running.Count -eq 1 -and $running[0].Path -and
                 [string]::Equals([IO.Path]::GetFullPath($running[0].Path),[IO.Path]::GetFullPath($tempAgent),[StringComparison]::OrdinalIgnoreCase)) {
-                if([IO.File]::Exists($tempCli)){& $stopAgent $tempCli}
+                if(-not [IO.File]::Exists($tempCli)){throw 'Temporary CLI missing; cannot stop isolated Agent.'}
+                & $stopAgent $tempCli
             }
-        } catch {Write-Warning "Could not stop isolated Agent: $($_.Exception.Message)"}
+        } catch {
+            [void]$cleanupErrors.Add("Stop isolated Agent: $($_.Exception.Message)")
+        }
+    }
+    $remaining=@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue)
+    if($remaining.Count -gt 0){
+        foreach($runningAgent in $remaining){
+            if(-not $runningAgent.Path) {
+                [void]$cleanupErrors.Add("Unable to identify remaining Agent PID $($runningAgent.Id).")
+            } elseif([string]::Equals([IO.Path]::GetFullPath($runningAgent.Path),[IO.Path]::GetFullPath($tempAgent),[StringComparison]::OrdinalIgnoreCase)){
+                [void]$cleanupErrors.Add("Temporary Agent PID $($runningAgent.Id) is still running.")
+            }
+        }
     }
     if($previousStopped){
         try {
@@ -178,27 +194,58 @@ try {
             }
             & $startAgent $installedCli
             Write-Host '[test] Installed Agent restored: RUNNING'
-        } catch {Write-Warning "Installed Agent restoration needs attention: $($_.Exception.Message)"}
+        } catch {
+            [void]$cleanupErrors.Add("Installed Agent restoration: $($_.Exception.Message)")
+        }
     }
+    # The real Registry and installed executables must match their original
+    # snapshots; simulated Run callbacks never write the real Registry.
     try {
         $after=Get-RunValue
         if($after.Exists -ne $realRunBefore.Exists -or $after.Value -ne $realRunBefore.Value){
-            Write-Warning 'REAL HKCU Run NoNapp entry differs from initial snapshot; inspect manually.'
+            throw 'Real HKCU Run NoNapp entry differs from initial snapshot.'
         }
         if($installedCliHash -and $installedCliHash -ne (Get-FileHash -LiteralPath $installedCli -Algorithm SHA256).Hash){
-            Write-Warning 'Installed CLI hash changed unexpectedly.'
+            throw 'Installed CLI hash changed unexpectedly.'
         }
         if($installedAgentHash -and $installedAgentHash -ne (Get-FileHash -LiteralPath $installedAgent -Algorithm SHA256).Hash){
-            Write-Warning 'Installed Agent hash changed unexpectedly.'
+            throw 'Installed Agent hash changed unexpectedly.'
         }
-    } catch {Write-Warning "Post-test verification failed: $($_.Exception.Message)"}
-    if($finished -and @(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue|Where-Object {
-        $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path),[IO.Path]::GetFullPath($tempAgent),[StringComparison]::OrdinalIgnoreCase)
-    }).Count -eq 0){
+    } catch {
+        [void]$cleanupErrors.Add("Installed files/Registry verification: $($_.Exception.Message)")
+    }
+    try {
+        $agentsAfter=@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue)
+        if($installedRunning){
+            if($agentsAfter.Count -ne 1){throw "Expected restored installed Agent; found $($agentsAfter.Count)."}
+            $actualPath=$agentsAfter[0].Path
+            if(-not $actualPath -or -not [string]::Equals([IO.Path]::GetFullPath($actualPath),[IO.Path]::GetFullPath($installedAgent),[StringComparison]::OrdinalIgnoreCase)){
+                throw "Restored Agent process path differs from installed Agent: $actualPath"
+            }
+            if(-not (& $isRunning $installedCli)){throw 'Installed CLI does not report Agent RUNNING.'}
+        } elseif($agentsAfter.Count -ne 0){
+            throw 'An Agent is running although no Agent was running before this test.'
+        }
+    } catch {
+        [void]$cleanupErrors.Add("Original running state verification: $($_.Exception.Message)")
+    }
+    if($cleanupErrors.Count -eq 0 -and $finished){
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
-        $clean=$true
-    } else {Write-Warning "Test incomplete or temporary Agent still present; preserve diagnostic files: $temp"}
-    Write-Host '[test] Temporary test cleanup and agent restoration attempted.'
+        if(Test-Path -LiteralPath $temp){
+            [void]$cleanupErrors.Add("Temporary files could not be removed: $temp")
+        } else {
+            $clean=$true
+        }
+    }
+    if($cleanupErrors.Count -gt 0 -or -not $finished){
+        Write-Warning "Test incomplete; preserved temporary diagnostics at $temp"
+        foreach($errorText in $cleanupErrors){Write-Warning $errorText}
+    } else {
+        Write-Host '[PASS] Installed Agent and original files/Registry state verified after cleanup.'
+    }
+}
+if($cleanupErrors.Count -gt 0){
+    throw "Real-binary test cleanup/restoration FAILED: $($cleanupErrors -join '; '). Diagnostics: $temp"
 }
 if($finished -and $clean){
     Write-Host 'PASS: real Agent/CLI temporary install, upgrade and rollback without installed file/registry edits'
