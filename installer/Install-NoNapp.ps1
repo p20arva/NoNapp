@@ -148,9 +148,14 @@ try {
     Invoke-NoNappInstallTransaction @args | Out-Host
     Write-Host "NoNapp installed: $installDir"
     Write-Host 'PowerShell and Clink hooks were NOT enabled.'
-} catch {
+ } catch {
+    if ($_.Exception.Message -match 'ROLLBACK INCOMPLETE') {
+        $preserveStage=$true
+        Write-Warning "Rollback incomplete; backup files retained: $stage"
+    }
     throw
-
 } finally {
-    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $preserveStage) {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
