@@ -23,7 +23,7 @@ jobs:
       - name: Parse manual PowerShell test scripts
         shell: pwsh
         run: |
-          $scripts = Get-ChildItem tests/manual -Filter '*.ps1' -File
+          $scripts = @(Get-ChildItem tests/manual -Filter '*.ps1' -File) + @(Get-ChildItem installer -Filter '*.ps1' -File) + @(Get-ChildItem integrations/shellhooks -Filter '*.ps1' -File)
           foreach ($script in $scripts) {
             $tokens = $null
             $errors = $null
