@@ -55,6 +55,9 @@ jobs:
       - name: Recovery consent isolated test
         shell: pwsh
         run: .\tests\manual\Test-RecoveryConsent.ps1
+      - name: Consent-gated recovery integration (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryIntegration.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
