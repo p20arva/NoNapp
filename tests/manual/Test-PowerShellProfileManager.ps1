@@ -10,6 +10,8 @@ try {
     [IO.File]::WriteAllBytes($fakeCli,[byte[]]@(1))
     [IO.File]::WriteAllText($profile,"function prompt { 'PERSONAL> ' }",[Text.Encoding]::UTF8)
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -CliPath $fakeCli -Action Enable
+    $enabledState=(& $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Status | Out-String)
+    if ($enabledState -notmatch 'NoNapp: ENABLED') { throw 'Status did not expose ENABLED on the success pipeline.' }
     $enabled=[IO.File]::ReadAllText($profile)
     if (-not $enabled.Contains('NoNapp Shell Hooks v1')) { throw 'Enable did not add managed block.' }
     $before=[Convert]::ToBase64String([IO.File]::ReadAllBytes($profile))
@@ -19,6 +21,8 @@ try {
     # Confirm that the user's original UTF-8 BOM and content survive the cycle.
     [IO.File]::AppendAllText($profile,[Environment]::NewLine + '# personal note')
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Disable
+    $disabledState=(& $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Status | Out-String)
+    if ($disabledState -notmatch 'NoNapp: DISABLED') { throw 'Status did not expose DISABLED on the success pipeline.' }
     $result=[IO.File]::ReadAllText($profile)
     if (-not $result.Contains('PERSONAL>') -or -not $result.Contains('personal note') -or $result.Contains('NoNapp Shell Hooks v1')) { throw 'Personal changes were not preserved.' }
     & $manager -Shell PowerShell7 -ProfilePath $profile -StateRoot $stateRoot -Action Disable
