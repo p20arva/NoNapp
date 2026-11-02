@@ -21,6 +21,15 @@ try{
  }
  $baseline=Probe
  if(-not $baseline.Ready){throw ('Expected valid installation to pass. Reasons: ' + ($baseline.Reasons -join '; '))}
+ # A short-name alias of the same existing Agent executable must be accepted.
+ $script:run=@{Exists=$true;Value=('"'+$agent+'"')}
+ $shortName=cmd.exe /D /C "for %I in (""$agent"") do @echo %~sI"
+ if($LASTEXITCODE -eq 0 -and $shortName -and [IO.File]::Exists(($shortName | Select-Object -First 1).Trim())){
+  $script:run=@{Exists=$true;Value=('"'+($shortName | Select-Object -First 1).Trim()+'"')}
+  $shortResult=Probe
+  if(-not $shortResult.Ready){throw ('Short-path alias was rejected: '+($shortResult.Reasons -join '; '))}
+ }
+ $script:run=@{Exists=$true;Value=('"'+$agent+'"')}
  $script:agentStatus='Agent: STOPPED'
  $script:proc=@()
  if(-not (Probe).Ready){throw 'Expected stopped installation to pass.'}
