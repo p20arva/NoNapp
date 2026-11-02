@@ -83,6 +83,33 @@ try {
         Write-Host 'Installed binaries, agent state, login startup and shell hooks were not modified.'
         return
     }
+    # Recheck the actual installed process, files, startup and hook state
+    # immediately before any real upgrade. Do not rely on an earlier manual PASS.
+    if ($hadAgent -or $hadCli) {
+        . (Join-Path $PSScriptRoot 'NoNapp.UpgradeReadiness.ps1')
+        $preflightRun = {
+            if (-not (Test-Path -LiteralPath $runRegPath)) { return @{Exists=$false;Value=''} }
+            $entry=Get-ItemProperty -LiteralPath $runRegPath
+            $present=$entry.PSObject.Properties.Name -contains 'NoNapp'
+            return @{Exists=$present;Value=$(if($present){[string]$entry.NoNapp}else{''})}
+        }
+        $preflightProcesses = {
+            Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue | ForEach-Object {
+                [pscustomobject]@{Path=$_.Path}
+            }
+        }
+        $preflightStatus = {
+            param($exe)
+            $value=(& $exe status | Out-String).Trim()
+            if($LASTEXITCODE -ne 0){throw 'Installed CLI status failed.'}
+            return $value
+        }
+        $ready=Test-NoNappUpgradeReadiness -InstallDir $installDir -HookStateRoot $shellState -ReadRunEntry $preflightRun -GetAgentProcesses $preflightProcesses -GetAgentStatus $preflightStatus
+        if(-not $ready.Ready){
+            throw ('Upgrade blocked: ' + ($ready.Reasons -join '; '))
+        }
+        Write-Host '[install] Installed NoNapp readiness rechecked: PASS'
+    }
     # Shared transaction is exercised by an isolated fault-injection test harness.
     . (Join-Path $PSScriptRoot 'NoNapp.InstallTransaction.ps1')
     $readRun = {
@@ -142,7 +169,7 @@ try {
         StartAgent=$startAgent
         ReadRunEntry=$readRun
         WriteRunEntry=$writeRun
-        ConfigureRun=(-not $SkipAutoStart)
+        ConfigureRun=((-not $SkipAutoStart) -and ((-not $hadAgent -and -not $hadCli) -or $hadRun))
         NewRunValue=('"' + $agent + '"')
     }
     Invoke-NoNappInstallTransaction @args | Out-Host
