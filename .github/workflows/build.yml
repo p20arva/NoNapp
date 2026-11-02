@@ -40,6 +40,9 @@ jobs:
       - name: Verify opt-in Clink script manager
         shell: pwsh
         run: .\tests\manual\Test-NoNappClinkManager.ps1
+      - name: Fault-injection installer rollback (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-InstallerRollback.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
