@@ -14,6 +14,7 @@ function Invoke-NoNappInstallTransaction {
         [Parameter(Mandatory)][scriptblock]$ReadRunEntry,
         [Parameter(Mandatory)][scriptblock]$WriteRunEntry,
         [bool]$ConfigureRun = $true,
+        [bool]$RunEntryPresent = $true,
         [bool]$StartAfterInstall = $true,
         [string]$NewRunValue,
         [ValidateSet('None','BeforeStop','AfterAgentCopy','AfterCliCopy','AfterRunEntry','AfterStart')]
@@ -61,7 +62,7 @@ function Invoke-NoNappInstallTransaction {
         if ($InjectFault -eq 'AfterCliCopy') {throw 'Injected failure: AfterCliCopy'}
         if ($ConfigureRun) {
             $runChanged=$true
-            & $WriteRunEntry $true $NewRunValue
+            & $WriteRunEntry $RunEntryPresent $NewRunValue
         }
         if ($InjectFault -eq 'AfterRunEntry') {throw 'Injected failure: AfterRunEntry'}
         if ($StartAfterInstall) {
