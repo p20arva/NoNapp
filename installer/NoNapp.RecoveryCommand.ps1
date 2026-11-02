@@ -88,12 +88,7 @@ function Invoke-NoNappRecoveryPlan {
     }
 }
 
-function Assert-NoNappRecoveryConfirmation {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$CheckpointId,
-          [switch]$AllowAgentInterruption,
-          [string]$Confirmation)
-    if ($CheckpointId -cnotmatch '^[a-f0-9]{32}
+function Invoke-NoNappAuthorizedRecovery {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RecoveryRoot,
           [Parameter(Mandatory)][string]$InstallDir,
