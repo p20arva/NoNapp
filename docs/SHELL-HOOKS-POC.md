@@ -348,3 +348,23 @@ CI runs `tests/manual/Test-RecoveryCheckpoint.ps1` with temporary directories an
 ### Consent-gated Recovery Integration local Windows PASS — 2026-11-03
 
 User ran `tests/manual/Test-RecoveryIntegration.ps1` after updating to `ad22c8c`. On a temporary install tree, the combined consent/restore path refused unauthorized recovery, created a current-version safety checkpoint, restored the original Agent/CLI test bytes, verified the previous STOPPED/no-AutoStart state and retained the safety checkpoint. Terminal output ended with `PASS: integrated recovery refuses unauthorized requests and restores files/state with safety checkpoint`. Windows CI #316 passed the same isolated integration. This is **not** an installed-path restore and uses mocked callbacks; user-facing Apply remains disabled pending real executable and recovery/rollback acceptance.
+
+## Consolidated final acceptance (2026-11-03, pending Windows execution)
+
+The existing read-only `Recovery-NoNapp.ps1` still supports only `List` and `Preview`. The internal (not public) recovery integration has been wired into the **real-binaries disposable test**, which now verifies that missing consent or incorrect confirmation leave the temporary binaries and checkpoint count unchanged; correct confirmation restores the previous feature version while retaining the intermediate real-binary version as a safety checkpoint. The original installed executable hashes, actual HKCU Run value, and original installed Agent state must pass the existing cleanup checks.
+
+Run the combined local acceptance from normal PowerShell **after Windows CI passes**:
+
+```powershell
+cd "$HOME\Desktop\NoNapp"
+git pull --ff-only
+.\tests\manual\Test-FinalAcceptance.ps1
+```
+
+This runs the isolated manager, transaction, readiness, checkpoint, catalog, consent and integration checks without interrupting the installed Agent. When no user jobs are active, the **separately opt-in** full acceptance is:
+
+```powershell
+.\tests\manual\Test-FinalAcceptance.ps1 -AllowAgentInterruption
+```
+
+The second form temporarily stops and restores the installed Agent and tests actual Agent/CLI executables in a disposable directory, **not** the production installation. If it fails, preserve the diagnostics and examine installed Agent `status`/`doctor` before continuing. The installed-path upgrade, production Apply, automatic hook activation, and safe live uninstall are **still pending explicit rollout approval**. CI syntax-checks the interactive real-binaries script; it does not run it on the hosted runner.
