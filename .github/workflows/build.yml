@@ -64,6 +64,9 @@ jobs:
           $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
           if ($commandScript.Contains('Invoke-NoNappRecoveryWithConsent') -or $commandScript.Contains("'Apply'")) { throw 'Production Recovery command unexpectedly exposes apply behavior' }
           Write-Host 'PASS: user-facing Recovery remains list/preview only'
+      - name: Persistent hooks status and fail-closed preflight
+        shell: pwsh
+        run: .\tests\manual\Test-PersistentHooksStatus.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |
