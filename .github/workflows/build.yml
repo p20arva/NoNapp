@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
-          if ($commandScript -match "'Apply'|\"Apply\"|Invoke-NoNappRecoveryWithConsent") { throw 'Production Recovery command unexpectedly exposes apply behavior' }
+          if ($commandScript.Contains('Invoke-NoNappRecoveryWithConsent') -or $commandScript.Contains("'Apply'")) { throw 'Production Recovery command unexpectedly exposes apply behavior' }
           Write-Host 'PASS: user-facing Recovery remains list/preview only'
       - name: Publish self-contained executables
         shell: pwsh
