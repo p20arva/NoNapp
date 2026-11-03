@@ -577,3 +577,18 @@ Installed CLI `doctor` after the suite confirmed Agent `RUNNING`, login auto-sta
 Final review identified a retryability issue in `ProcessWatcher.End`: the observed process was removed before `TaskRegistry.End` could complete. If `PowerClearRequest` failed, later reconciliation could not retry. The watcher now invokes the registry release **before** removing the observation, and on a `Win32Exception` retains it for a later 2-second reconciliation pass. The shell expiry sweeper now catches release failures and retries on a later tick. Deterministic .NET tests use an injected one-time power-release failure to verify retained holds and successful subsequent removal, including the watcher path.
 
 **Verified:** GitHub Windows Actions runs `41699050884` and `41699057957` on commit `ded0a0019e681340db5752ecdb75105d09d3bc8b` both completed with `success`. The observed user's existing installed Agent was not replaced or interrupted for this review. **Still pending:** a post-change local deterministic and isolated acceptance rerun, any production real-binary recovery apply, and actual uninstall/reinstall. PR #4 is still Draft, no merge/tag/release.
+
+## Live Windows post-release-retry regression suite — PASS (2026-11-03)
+
+User fast-forwarded their local `feature/interactive-shell-hooks` checkout to `e8c976b` and ran the updated deterministic .NET suite on PowerShell 7.6.9. It ended with **`All 72 tests passed`**. New injected-failure assertions included:
+- shell `END` release failure retains a retryable registry hold, then a second release succeeds;
+- expiry sweeper retains a failed power-request release for a later retry;
+- watcher retains its tracked process after an injected `PowerClearRequest` failure and a second release clears both process observation and registry state.
+
+The diagnostic line `[watcher] Power request release failed for pid=9176; retrying: Injected PowerClearRequest failure` was an **intentional test fault injection**, followed by successful retry and `active=0`, not a genuine Windows error.
+
+The user also executed `tests/manual/Test-FinalAcceptance.ps1` without `-AllowAgentInterruption`. All **eleven** isolated PowerShell/Clink, installer rollback, upgrade readiness, recovery, hook-guard, and uninstall/reinstall lifecycle scripts passed. It explicitly reported that the real-binaries test was skipped and installed Agent/startup were not changed. Follow-up installed CLI `doctor`: Agent `RUNNING`, auto-start `CONFIGURED`, executable `FOUND`, error log `none`.
+
+Two GitHub Actions runs for prior documentation commit `e8c976b` completed successfully: `41707587242` and `41707598756`.
+
+**PASS:** deterministic Windows power-release retry coverage and full isolated regression suite, while existing installation remains healthy. **Not yet verified:** physical production Agent rebuild/install of retry changes, real production Recovery Apply, or real uninstall/reinstall. PR #4 remains Draft; no merge, tag, or public release.
