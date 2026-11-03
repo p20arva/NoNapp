@@ -457,3 +457,18 @@ Following the successful reactivation of both managed PowerShell ConsoleHost pro
 - **CMD / Clink 1.9.35:** A fresh CMD displayed the Clink version banner. User ran `timeout /t 30 /nobreak`; output ended `Waiting for  0 seconds, press CTRL+C to quit ...` and returned to the prompt. The corresponding `powercfg /requests` snapshots showed the installed NoNapp Agent holding `SYSTEM` during execution and `SYSTEM: None` afterward, with `DISPLAY: None`.
 
 **PASS: managed configuration re-enable restored the observed real command-guard lifecycle** in both PowerShell 7 and CMD/Clink. Thus the live Enable → Disable → Enable cycle, followed by PowerShell/CMD runtime acquire/release, is now verified. The latest monitoring-console transcripts do not individually show a `-NoProfile` flag; a prior independent baseline used `pwsh.exe -NoProfile` to rule out a self-generated measurement hold. Do not claim broader behavior than the paired observed results. Real uninstall, production recovery restore and all public-release gates remain separate decisions. PR #4 stays Draft.
+
+## Production recovery inventory and read-only preview — PASS (2026-11-03)
+
+After the live persistent hook Enable → Disable → Enable acceptance, user ran `git pull --ff-only` and then `installer/Recovery-NoNapp.ps1 -Action List` on the real installation. The command announced `READ-ONLY` and showed a single checkpoint `02df5475b45442319dc55c1d5a37e017` with `Status VALID`, `PriorAgentRunning True`, `PriorAutoStart True`, and no reported problem.
+
+The user then ran `Recovery-NoNapp.ps1 -Action Preview -CheckpointId '02df5475b45442319dc55c1d5a37e017'`. Preview reported:
+- Existing Agent SHA-256: `507DA7BC389E39EB9C132B85AFF01776CCDC0C693817CE3F989ACA35E0086755`
+- Existing CLI SHA-256: `0A51759375DB2A043204D521F9AAA2470912AC6A9FF2A4D87BA4BCE336635E98`
+- Restore Agent SHA-256: `42E658CA7BB178DA33E510BCE265B1B029A59318163249F718252D0720128F4A`
+- Restore CLI SHA-256: `9834EE4D33A7126AAF011865377050B228BCFD4B87B05605276B237DA390635C`
+- `RestoreRunning True`, `RestoreAutoStart True`, `WillModifySystem False`.
+
+The tool explicitly stated `Preview only. Restore application is not enabled through this command.` Installed CLI `doctor` afterward reported `Agent: RUNNING`, `Login auto-start: CONFIGURED`, `Agent executable: FOUND`, and `Error log: none`.
+
+**PASS:** the real prior-version checkpoint is readable, passes hash/integrity/installation-target checks, and produces a non-mutating recovery plan while the current Agent remains healthy. **NOT tested:** any recovery apply on production installed binaries. The public entrypoint exposes only List/Preview; consent-gated restore is internal and has passed isolated tests, not this production gate. Because managed shell hooks are currently active, the read-only upgrade/recovery readiness function should refuse an installed-binary replacement until hooks are intentionally disabled. Keep PR #4 draft; no live restore, uninstall, merge, tag or release was authorized.
