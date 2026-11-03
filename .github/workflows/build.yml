@@ -64,6 +64,9 @@ jobs:
       - name: Refuse uninstall while managed hooks are active (isolated)
         shell: pwsh
         run: .\tests\manual\Test-UninstallActiveHooksGuard.ps1
+      - name: Install uninstall reinstall lifecycle (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-InstallerUninstallLifecycle.ps1
       - name: Verify Recovery production surface stays read-only
         shell: pwsh
         run: |
