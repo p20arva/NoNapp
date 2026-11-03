@@ -592,3 +592,24 @@ The user also executed `tests/manual/Test-FinalAcceptance.ps1` without `-AllowAg
 Two GitHub Actions runs for prior documentation commit `e8c976b` completed successfully: `41707587242` and `41707598756`.
 
 **PASS:** deterministic Windows power-release retry coverage and full isolated regression suite, while existing installation remains healthy. **Not yet verified:** physical production Agent rebuild/install of retry changes, real production Recovery Apply, or real uninstall/reinstall. PR #4 remains Draft; no merge, tag, or public release.
+
+## Real published Agent/CLI, checkpoint recovery and temporary uninstall — Windows PASS (2026-11-03)
+
+User fast-forwarded the feature branch to `c3034b8`, then ran `dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj -c Release`. The deterministic suite finished **`All 80 tests passed`**, including retry of failed shell END while the originating shell remains alive, cancellation of a pending END when the next command begins, the failed sweep retry, and ProcessWatcher retry. The diagnostic `Injected PowerClearRequest failure` was deliberate test fault injection, immediately followed by successful retry, **not** an actual Windows error.
+
+The user executed **`tests/manual/Test-InstallerRealBinaries.ps1 -AllowAgentInterruption -TestCheckpointRecovery -TestIsolatedUninstall`** against the locally built feature branch. It published actual self-contained Windows x64 Agent and CLI executables successfully. The script verified ownership of the installed running Agent, then **temporarily stopped the real installed Agent** while keeping its binaries and HKCU Run entry untouched. It then exercised:
+
+- Fresh install of actual published Agent/CLI into a disposable temporary directory with successful Agent start and process-path/hash checks.
+- Upgrade of the temporary running Agent/CLI and restart from that temporary directory.
+- Injected deployment failure with successful rollback of temporary executable hashes and restart.
+- Deployment of the old installed executable pair into the temporary directory to provide a genuinely different intermediate version.
+- Recovery refusal for missing explicit interruption permission and invalid confirmation; temporary binaries and checkpoint inventory remained unchanged.
+- Actual consent-gated recovery to the feature binary version from a disposable checkpoint, including verification of binaries, running state, simulated startup entry, and retention of the intermediate-version safety checkpoint.
+- Execution of the **production-shared uninstall transaction** against the temporary directory, stopping the temporary Agent, removing only temporary Agent/CLI files, and clearing its **simulated** startup.
+- Restoration of the original installed Agent to `RUNNING`, verification of unchanged installed Agent/CLI SHA256 hashes, unchanged **real HKCU Run** entry and original Agent process/path/running state. Temporary test data was cleaned.
+
+The final harness printed **`[PASS] Installed Agent and original files/Registry state verified after cleanup.`** and `PASS: real Agent/CLI temporary install, upgrade and rollback without installed file/registry edits`. Follow-up real installed CLI `doctor` returned Agent `RUNNING`, login auto-start `CONFIGURED`, executable `FOUND` and error log `none`.
+
+The two Windows GitHub Actions runs for source commit `c3034b8349906835c6cdb37c9c44d5a480ba7f1f` both completed with `success`: `41708607849` and `41708616270`.
+
+**PASS:** real-binary disposable install/upgrade/rollback, consented checkpoint Recovery round-trip and uninstall; safe restoration of the original installed Agent. The test **did temporarily interrupt** the installed Agent, but **did not** uninstall, replace, update or restore production installed binary files or real startup. Production `Recovery-NoNapp.ps1` still exposes only List/Preview, and full production uninstall/reinstall remains untested. No merge, tag or release; PR #4 stays Draft.
