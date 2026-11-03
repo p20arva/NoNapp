@@ -385,3 +385,16 @@ User ran `Test-FinalAcceptance.ps1 -AllowAgentInterruption` on feature commit `1
 ## Production installed-path upgrade — Windows PASS, 2026-11-03
 
 At feature revision `9268165`, user completed preflight with `Agent: RUNNING` and login startup `CONFIGURED`; independently backed up the previous installed Agent/CLI and SHA-256 plus HKCU Run entry at `%LOCALAPPDATA%\NoNapp\PreUpgrade-20261103-104200`. Then `installer/Install-NoNapp.ps1` published both self-contained executables, re-ran installed-readiness successfully, and created durable previous-version checkpoint `checkpoint-02df5475b45442319dc55c1d5a37e017`. Transaction replaced actual installed executables and verified Agent `RUNNING`. Post-upgrade `doctor`: Agent RUNNING, login auto-start CONFIGURED, Agent executable FOUND, error log none. Read-only Recovery List reported the checkpoint VALID, prior AgentRunning TRUE and prior AutoStart TRUE. User finished with `[PASS] Real installed upgrade completed; Agent RUNNING.` **This closes the real installed upgrade gate, not real checkpoint restoration, persistent PowerShell/Clink activation, or live uninstall.** Retain both backup locations. PR #4 remains draft, main not merged; no release/tag approved.
+
+## Persistent current-user shell activation — staged, NOT enabled on user machine (2026-11-03)
+
+The reversible opt-in manager `installer/Manage-NoNappPersistentHooks.ps1` supports `-Action Status`, `Enable -ClinkExe <existing Clink executable>`, and `Disable`. PowerShell integration uses the already-tested profile managers for Windows PowerShell and PowerShell 7 and keeps per-profile backups/journals. CMD integration embeds the installed NoNapp CLI in a separate managed Lua file, registers a dedicated script directory using Clink's supported `installscripts` command, and (only if the current user's CMD AutoRun is absent) opts into Clink's `autorun install`. This **changes future CMD behavior** and is not enabled by the NoNapp installer. An existing CMD AutoRun is blocked rather than overwritten, regardless of its contents. `Disable` uses the manager journals and refuses to remove an altered owned AutoRun. All changes are user-scoped; no SYSTEM or machine-level Clink install is attempted.
+
+**First local action, read-only:**
+```powershell
+cd "$HOME\Desktop\NoNapp"
+git pull --ff-only
+.\installer\Manage-NoNappPersistentHooks.ps1 -Action Status
+```
+
+Inspect status, current user CMD AutoRun and known portable Clink path before any Enable. Run `Enable` only after the owner confirms that no active commands need protection and that a change to new CMD/PowerShell sessions is acceptable. Actual profile/Clink persistent activation, fresh-session A/B/C `powercfg /requests`, reboot and reversible Disable remain **pending live Windows acceptance**. If the existing AutoRun is present, do not force-enable: inspect and design an ownership-preserving integration first. If setup errors, do not manually delete profile blocks/journals; preserve diagnostics. An isolated CI smoke test checks Status and rejection of a nonexistent Clink executable. CI does not perform permanent activation.
