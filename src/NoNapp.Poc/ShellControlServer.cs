@@ -130,8 +130,10 @@ public sealed class ShellControlServer : IDisposable
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
             while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
             {
-                _shellTasks.Sweep(key =>
+                try
                 {
+                    _shellTasks.Sweep(key =>
+                    {
                     try
                     {
                         using var proc = Process.GetProcessById(-key.Pid);
@@ -142,7 +144,13 @@ public sealed class ShellControlServer : IDisposable
                     {
                         return false;
                     }
-                });
+                    });
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    // ShellHoldTracker retains failed releases; retry next tick.
+                    Console.Error.WriteLine($"[shell] Power request release failed; retrying: {ex.Message}");
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
