@@ -13,6 +13,7 @@ if (-not $AllowAgentInterruption) {
 $repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $repo 'installer/NoNapp.InstallTransaction.ps1')
 . (Join-Path $repo 'installer/NoNapp.RecoveryCheckpoint.ps1')
+. (Join-Path $repo 'installer/NoNapp.RecoveryIntegration.ps1')
 $installedDir=Join-Path $env:LOCALAPPDATA 'Programs/NoNapp'
 $installedCli=Join-Path $installedDir 'NoNapp.Cli.exe'
 $installedAgent=Join-Path $installedDir 'NoNapp.Agent.exe'
@@ -196,7 +197,59 @@ try {
             throw 'Intermediate actual binary version was not deployed in the isolated installation.'
         }
         Write-Host '[PASS] Intermediate version: installed original binaries run from isolated directory.'
-        Restore-NoNappRecoveryCheckpoint -Checkpoint $checkpoint -InstallDir $isolated -RecoveryRoot $recoveryRoot -IsRunning $isRunning -StopAgent $stopAgent -StartAgent $startAgent -ReadRunEntry $readRun -WriteRunEntry $writeRun
+        # Exercise exact consent and real-Agent recovery with temporary paths.
+        $getAgentProcesses={
+            Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue |
+                ForEach-Object {[pscustomobject]@{Path=$_.Path}}
+        }
+        $getAgentStatus={
+            param($exe)
+            $out=(& $exe status | Out-String).Trim()
+            if($LASTEXITCODE -ne 0){throw 'Isolated CLI status failed.'}
+            return $out
+        }
+        $recoveryArgs=@{
+            CheckpointId=(Split-Path $checkpoint -Leaf).Substring(11)
+            RecoveryRoot=$recoveryRoot
+            InstallDir=$isolated
+            HookStateRoot=(Join-Path $temp 'hooks')
+            ReadRunEntry=$readRun
+            WriteRunEntry=$writeRun
+            GetAgentProcesses=$getAgentProcesses
+            GetAgentStatus=$getAgentStatus
+            IsRunning=$isRunning
+            StopAgent=$stopAgent
+            StartAgent=$startAgent
+        }
+        $beforeRefusalAgentHash=(Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash
+        $beforeRefusalCliHash=(Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash
+        $beforeRefusalCheckpointCount=@(Get-ChildItem -LiteralPath $recoveryRoot -Directory -Filter 'checkpoint-*').Count
+        $blocked=$false
+        try {
+            Invoke-NoNappRecoveryWithConsent @recoveryArgs -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId) | Out-Null
+        } catch {$blocked=$true}
+        if(-not $blocked){throw 'Consent gate accepted missing Agent interruption permission.'}
+        $blocked=$false
+        try {
+            Invoke-NoNappRecoveryWithConsent @recoveryArgs -AllowAgentInterruption -Confirmation 'INVALID' | Out-Null
+        } catch {$blocked=$true}
+        if(-not $blocked){throw 'Consent gate accepted wrong checkpoint confirmation.'}
+        if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $beforeRefusalAgentHash -or
+           (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $beforeRefusalCliHash -or
+           @(Get-ChildItem -LiteralPath $recoveryRoot -Directory -Filter 'checkpoint-*').Count -ne $beforeRefusalCheckpointCount){
+            throw 'Refused recovery changed isolated binaries or checkpoint inventory.'
+        }
+        Write-Host '[PASS] Real-binary consent refusal: temporary version and checkpoints unchanged.'
+        $consentResult=Invoke-NoNappRecoveryWithConsent @recoveryArgs -AllowAgentInterruption -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId)
+        if(-not $consentResult.PreviousVersionSafetyCheckpoint -or
+           -not [IO.Directory]::Exists($consentResult.PreviousVersionSafetyCheckpoint)){
+            throw 'Consent-gated real-binary recovery did not retain a safety checkpoint.'
+        }
+        $safety=Test-NoNappRecoveryCheckpoint -Checkpoint $consentResult.PreviousVersionSafetyCheckpoint -InstallDir $isolated
+        if($safety.AgentHash -ne $otherAgentHash -or $safety.CliHash -ne $otherCliHash){
+            throw 'Recovery safety checkpoint does not match intermediate real-binary version.'
+        }
+        Write-Host '[PASS] Real-binary consent-gated recovery retained previous-version safety checkpoint.'
         Assert-IsolatedAgent
         if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $featureAgentHash -or
            (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $featureCliHash){
