@@ -482,3 +482,18 @@ While both production PowerShell and CMD/Clink managed hooks remained enabled, t
 ## Additional isolated recovery guard coverage
 
 `tests/manual/Test-RecoveryActiveHooksGuard.ps1` uses a temporary mock installation and checkpoint, valid explicit consent and a complete expected `RESTORE <checkpoint-id>` confirmation. It checks independent PowerShell-journal, Clink-journal and combined states, each required to fail at the **readiness gate** before any changes. It asserts the temporary executables' hashes remain unchanged, no extra safety checkpoint is created and no start/stop/startup mutation callback is called. CI and the isolated FinalAcceptance suite exercise this. The test does not touch the user's installed Agent, real HKCU Run, personal profiles, Clink registry, or production checkpoint.
+
+## Live Windows verification of isolated active-hook Recovery guard — PASS (2026-11-03)
+
+User fast-forwarded local `feature/interactive-shell-hooks` checkout to `ce03a8c` and ran `tests/manual/Test-RecoveryActiveHooksGuard.ps1` in PowerShell 7.6.9. All four expected lines were observed:
+
+- `[PASS] PowerShell active hook(s) reject fully consented recovery before mutation.`
+- `[PASS] Clink active hook(s) reject fully consented recovery before mutation.`
+- `[PASS] Both active hook(s) reject fully consented recovery before mutation.`
+- `PASS: isolated recovery is fail-closed for PowerShell, Clink and combined hooks, preserving all state.`
+
+Immediately afterward, a **real, read-only** `Manage-NoNappPersistentHooks.ps1 -Action Status` confirmed PowerShell 7 and Windows PowerShell managed blocks `ENABLED`, Clink `ENABLED`, CMD AutoRun `PRESENT`, Clink persistent activation `MANAGED`. Installed CLI `doctor` confirmed Agent `RUNNING`, auto-start `CONFIGURED`, executable `FOUND`, errors `none`.
+
+The two GitHub Actions runs for the related commit `ce03a8c` also completed successfully: runs `41645537499` and `41645547499`.
+
+**PASS:** safety preflight rejects correctly consented isolated restore for three active-hook configurations without mutating its isolated installation, and the actual NoNapp installation remains healthy. It **does not verify** a production Recovery Apply or production uninstall, which are still pending release gates. No Agent interruption was performed.
