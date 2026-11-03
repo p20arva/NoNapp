@@ -10,6 +10,9 @@ public sealed class ShellHoldTracker
     private readonly object _sync = new();
     private readonly TaskRegistry _registry;
     private readonly HashSet<TaskKey> _holds = [];
+    // END may fail to clear Windows power requests while the shell remains alive.
+    // Retry such releases on the periodic sweep; a new BEGIN cancels the pending END.
+    private readonly HashSet<TaskKey> _pendingEnd = [];
 
     public ShellHoldTracker(TaskRegistry registry) => _registry = registry;
 
@@ -22,7 +25,11 @@ public sealed class ShellHoldTracker
     {
         lock (_sync)
         {
-            if (_holds.Contains(key)) return false;
+            if (_holds.Contains(key))
+            {
+                _pendingEnd.Remove(key);
+                return false;
+            }
             // A power request failure leaves the tracker and registry unchanged.
             _registry.Start(key, "interactive-shell");
             _holds.Add(key);
@@ -35,9 +42,15 @@ public sealed class ShellHoldTracker
         lock (_sync)
         {
             if (!_holds.Contains(key)) return false;
-            // A release failure must retain the hold for later retries.
-            _registry.End(key);
+            // Preserve the hold and schedule a sweep retry if release fails.
+            try { _registry.End(key); }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                _pendingEnd.Add(key);
+                throw;
+            }
             _holds.Remove(key);
+            _pendingEnd.Remove(key);
             return true;
         }
     }
@@ -49,9 +62,11 @@ public sealed class ShellHoldTracker
             int expired = 0;
             foreach (var key in _holds.ToArray())
             {
-                if (isAlive(key)) continue;
+                // Retry failed END even for a live, idle shell.
+                if (!_pendingEnd.Contains(key) && isAlive(key)) continue;
                 _registry.End(key);
                 _holds.Remove(key);
+                _pendingEnd.Remove(key);
                 expired++;
             }
             return expired;
@@ -66,6 +81,7 @@ public sealed class ShellHoldTracker
             {
                 _registry.End(key);
                 _holds.Remove(key);
+                _pendingEnd.Remove(key);
             }
         }
     }
