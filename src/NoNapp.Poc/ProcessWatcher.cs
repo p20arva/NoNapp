@@ -80,13 +80,21 @@ public sealed class ProcessWatcher : IDisposable
     }
     private void End(TaskKey key)
     {
-        if (!_observed.TryRemove(key, out var process)) return;
+        // Release the registry hold BEFORE removing the observed process.
+        // If Windows refuses PowerClearRequest, retain the observation so
+        // the 2-second reconciliation pass can retry the release.
+        if (!_observed.ContainsKey(key)) return;
         try
         {
             if (_registry.End(key))
                 Console.WriteLine($"[end] pid={key.Pid}; active={_registry.Count}");
         }
-        finally { process.Dispose(); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Console.Error.WriteLine($"[watcher] Power request release failed for pid={key.Pid}; retrying: {ex.Message}");
+            return;
+        }
+        if (_observed.TryRemove(key, out var process)) process.Dispose();
     }
     private async Task ReconcileAsync()
     {
