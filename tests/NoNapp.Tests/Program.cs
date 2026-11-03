@@ -140,6 +140,34 @@ Check(releaseFailed && retryTracker.Count == 1 && retryRegistry.Count == 1,
 Check(retryTracker.End(retryKey) && retryTracker.Count == 0 && retryRegistry.Count == 0,
     "second shell release completes after failure");
 
+// A failed shell END must be retried even while its owning shell is alive.
+var liveEndGuard = new FailOnceReleaseGuard();
+var liveEndRegistry = new TaskRegistry(liveEndGuard);
+var liveEndTracker = new ShellHoldTracker(liveEndRegistry);
+var liveEndKey = new TaskKey(-711, 7101);
+Check(liveEndTracker.Begin(liveEndKey), "live-shell retry test starts hold");
+bool liveEndFailed = false;
+try { liveEndTracker.End(liveEndKey); } catch (Win32Exception) { liveEndFailed = true; }
+Check(liveEndFailed && liveEndTracker.Count == 1 && liveEndRegistry.Count == 1,
+    "failed END preserves live shell hold for retry");
+Check(liveEndTracker.Sweep(_ => true) == 1 && liveEndRegistry.Count == 0,
+    "sweep retries failed END while shell remains alive");
+
+var renewedGuard = new FailOnceReleaseGuard();
+var renewedRegistry = new TaskRegistry(renewedGuard);
+var renewedTracker = new ShellHoldTracker(renewedRegistry);
+var renewedKey = new TaskKey(-712, 7102);
+Check(renewedTracker.Begin(renewedKey), "renewed-shell retry test begins");
+bool renewedEndFailed = false;
+try { renewedTracker.End(renewedKey); } catch (Win32Exception) { renewedEndFailed = true; }
+Check(renewedEndFailed, "renewed-shell retry test injects failed END");
+Check(!renewedTracker.Begin(renewedKey) && renewedTracker.Count == 1,
+    "new BEGIN on live shell cancels pending END");
+Check(renewedTracker.Sweep(_ => true) == 0 && renewedRegistry.Count == 1,
+    "active shell remains held after renewed BEGIN");
+Check(renewedTracker.End(renewedKey) && renewedRegistry.Count == 0,
+    "new command END releases power request");
+
 var sweepGuard = new FailOnceReleaseGuard();
 var sweepRegistry = new TaskRegistry(sweepGuard);
 var sweepTracker = new ShellHoldTracker(sweepRegistry);
