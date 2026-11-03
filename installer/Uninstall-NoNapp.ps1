@@ -12,25 +12,25 @@ $hookRoot=Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks'
 . (Join-Path $PSScriptRoot 'NoNapp.UninstallReadiness.ps1')
 Assert-NoNappUninstallHookReadiness -HookStateRoot $hookRoot
 
-if (Test-Path -LiteralPath $cli -PathType Leaf) {
-    & $cli stop | Out-Host
+# Production entrypoint retains fixed current-user paths and no test-only inputs.
+# The separate transaction accepts temporary paths only when called explicitly
+# from isolated tests; this user-facing script never accepts InstallDir overrides.
+. (Join-Path $PSScriptRoot 'NoNapp.UninstallTransaction.ps1')
+$stopInstalledAgent={
+    param([string]$exe)
+    & $exe stop | Out-Host
     if ($LASTEXITCODE -ne 0) {throw 'Agent could not stop; files and startup entry unchanged.'}
 }
-if (@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw 'NoNapp.Agent still running; files and startup entry unchanged.'
+$getInstalledAgentProcesses={
+    Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue
 }
-# Leave unknown installed-directory files untouched rather than deleting recursively.
-foreach ($file in @($cli,$agent)) {
-    if ([IO.File]::Exists($file)) {Remove-Item -LiteralPath $file -Force}
-}
-if (Test-Path -LiteralPath $installDir -PathType Container) {
-    if (@(Get-ChildItem -LiteralPath $installDir -Force).Count -eq 0) {
-        Remove-Item -LiteralPath $installDir -Force
-    } else {Write-Warning 'Unknown files remain in installation directory and were preserved.'}
-}
-if (Test-Path -LiteralPath $runKey) {
-    Remove-ItemProperty -Path $runKey -Name 'NoNapp' -ErrorAction SilentlyContinue
+$clearInstalledStartup={
+    if (Test-Path -LiteralPath $runKey) {
+        Remove-ItemProperty -Path $runKey -Name 'NoNapp' -ErrorAction SilentlyContinue
+    }
 }
 # Logs, shell-hook backups and state retained for recovery. -KeepLogs remains
 # accepted for backward compatibility; no user data is deleted by default.
-Write-Host 'NoNapp installed executables and login startup removed; logs and shell-hook state preserved.'
+Invoke-NoNappUninstallTransaction -InstallDir $installDir -HookStateRoot $hookRoot `
+    -StopAgent $stopInstalledAgent -GetAgentProcesses $getInstalledAgentProcesses `
+    -RemoveRunEntry $clearInstalledStartup

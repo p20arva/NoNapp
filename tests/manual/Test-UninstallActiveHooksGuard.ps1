@@ -18,10 +18,15 @@ try {
  # Make sure the user-facing uninstaller actually calls this testable guard
  # before its first Agent stop. No script is executed by this source check.
  $uninstaller=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../installer/Uninstall-NoNapp.ps1'))
- $call=$uninstaller.IndexOf('Assert-NoNappUninstallHookReadiness -HookStateRoot $hookRoot',[StringComparison]::Ordinal)
- $stop=$uninstaller.IndexOf('& $cli stop',[StringComparison]::Ordinal)
- if($call -lt 0 -or $stop -lt 0 -or $call -gt $stop) {
-  throw 'The production uninstaller does not check managed hooks before stopping the Agent.'
+ $transaction=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../installer/NoNapp.UninstallTransaction.ps1'))
+ $guard=$uninstaller.IndexOf('Assert-NoNappUninstallHookReadiness -HookStateRoot $hookRoot',[StringComparison]::Ordinal)
+ $invoke=$uninstaller.IndexOf('Invoke-NoNappUninstallTransaction -InstallDir $installDir',[StringComparison]::Ordinal)
+ $stop=$uninstaller.IndexOf('& $exe stop',[StringComparison]::Ordinal)
+ $innerGuard=$transaction.IndexOf('Assert-NoNappUninstallHookReadiness -HookStateRoot $HookStateRoot',[StringComparison]::Ordinal)
+ $innerStop=$transaction.IndexOf('& $StopAgent $cli',[StringComparison]::Ordinal)
+ if($guard -lt 0 -or $invoke -lt 0 -or $stop -lt 0 -or $guard -gt $invoke -or
+    $innerGuard -lt 0 -or $innerStop -lt 0 -or $innerGuard -gt $innerStop) {
+  throw 'The production uninstaller does not enforce active-hook readiness before stopping the Agent.'
  }
  Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
  [void][IO.Directory]::CreateDirectory($hooks)
