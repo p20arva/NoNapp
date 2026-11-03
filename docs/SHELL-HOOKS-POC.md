@@ -563,3 +563,11 @@ Post-test `Manage-NoNappPersistentHooks.ps1 -Action Status` showed managed Power
 The two GitHub Windows Actions runs on commit `ec2c98b` completed with `success` (runs `41656038436`, `41656045322`).
 
 **PASS:** both real Windows execution of the isolated transaction-level lifecycle test and current installed Agent/hook health. The test uses sentinel test files and simulated running/startup callbacks; it **does not** prove end-to-end executable-level physical uninstall/reinstall of production NoNapp. Review of PR #4 remains pending and PR is Draft; no merge, release or real uninstall was performed.
+
+## Live Windows full isolated FinalAcceptance retest after uninstall lifecycle refactor — PASS (2026-11-03)
+
+After updating the checkout to `4910efb`, the user ran `tests/manual/Test-FinalAcceptance.ps1` **without** `-AllowAgentInterruption`. The output showed that **all eleven isolated test scripts** passed: PowerShell profile management, Clink management, ten injected installer rollback cases and two isolated deployment cases, upgrade readiness, recovery checkpoint validation, recovery list/preview, recovery consent, recovery integration, active-hook recovery refusal, uninstall preflight refusal, and the full isolated install → uninstall → reinstall lifecycle. The final suite printed `[PASS] Isolated installation, recovery, consent, PowerShell and Clink suites`, `Real-binaries test skipped (requires -AllowAgentInterruption)`, and `Installed Agent and real Windows startup were not changed.`
+
+Installed CLI `doctor` after the suite confirmed Agent `RUNNING`, login auto-start `CONFIGURED`, executable `FOUND`, error log `none`. The deliberate warning about preserving an unrelated file in a temporary install was expected.
+
+**PASS:** post-refactor isolated regression acceptance on Windows. **Scope limit:** `Test-FinalAcceptance.ps1` did not run the real-binary interruption/isolated executable test and did not perform physical uninstall/reinstall of the installed NoNapp or real production Recovery Apply. PR #4 remains Draft, with no merge, tag or release.
