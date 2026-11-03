@@ -571,3 +571,9 @@ After updating the checkout to `4910efb`, the user ran `tests/manual/Test-FinalA
 Installed CLI `doctor` after the suite confirmed Agent `RUNNING`, login auto-start `CONFIGURED`, executable `FOUND`, error log `none`. The deliberate warning about preserving an unrelated file in a temporary install was expected.
 
 **PASS:** post-refactor isolated regression acceptance on Windows. **Scope limit:** `Test-FinalAcceptance.ps1` did not run the real-binary interruption/isolated executable test and did not perform physical uninstall/reinstall of the installed NoNapp or real production Recovery Apply. PR #4 remains Draft, with no merge, tag or release.
+
+## Code review: retry Windows power-request release failures — CI PASS (2026-11-03)
+
+Final review identified a retryability issue in `ProcessWatcher.End`: the observed process was removed before `TaskRegistry.End` could complete. If `PowerClearRequest` failed, later reconciliation could not retry. The watcher now invokes the registry release **before** removing the observation, and on a `Win32Exception` retains it for a later 2-second reconciliation pass. The shell expiry sweeper now catches release failures and retries on a later tick. Deterministic .NET tests use an injected one-time power-release failure to verify retained holds and successful subsequent removal, including the watcher path.
+
+**Verified:** GitHub Windows Actions runs `41699050884` and `41699057957` on commit `ded0a0019e681340db5752ecdb75105d09d3bc8b` both completed with `success`. The observed user's existing installed Agent was not replaced or interrupted for this review. **Still pending:** a post-change local deterministic and isolated acceptance rerun, any production real-binary recovery apply, and actual uninstall/reinstall. PR #4 is still Draft, no merge/tag/release.
