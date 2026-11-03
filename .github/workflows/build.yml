@@ -61,6 +61,9 @@ jobs:
       - name: Reject recovery while persistent hooks are active (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryActiveHooksGuard.ps1
+      - name: Refuse uninstall while managed hooks are active (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-UninstallActiveHooksGuard.ps1
       - name: Verify Recovery production surface stays read-only
         shell: pwsh
         run: |

@@ -1,0 +1,59 @@
+#Requires -Version 5.1
+# Tests the exact production uninstall readiness function using temporary
+# files ONLY. Never runs Uninstall-NoNapp.ps1 and never stops the real Agent.
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot '../../installer/NoNapp.UninstallReadiness.ps1')
+$root=Join-Path $env:TEMP ('NoNapp-UninstallGuard-'+[guid]::NewGuid().ToString('N'))
+$hooks=Join-Path $root 'hooks'
+$profile=Join-Path $hooks 'profile-isolated.json'
+$clink=Join-Path $hooks 'Clink/clink-managed.json'
+$dummyAgent=Join-Path $root 'NoNapp.Agent.exe'
+$dummyCli=Join-Path $root 'NoNapp.Cli.exe'
+try {
+ [void][IO.Directory]::CreateDirectory($root)
+ [IO.File]::WriteAllText($dummyAgent,'UNCHANGED_AGENT')
+ [IO.File]::WriteAllText($dummyCli,'UNCHANGED_CLI')
+ $agentHash=(Get-FileHash -LiteralPath $dummyAgent -Algorithm SHA256).Hash
+ $cliHash=(Get-FileHash -LiteralPath $dummyCli -Algorithm SHA256).Hash
+ # Make sure the user-facing uninstaller actually calls this testable guard
+ # before its first Agent stop. No script is executed by this source check.
+ $uninstaller=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../installer/Uninstall-NoNapp.ps1'))
+ $call=$uninstaller.IndexOf('Assert-NoNappUninstallHookReadiness -HookStateRoot $hookRoot',[StringComparison]::Ordinal)
+ $stop=$uninstaller.IndexOf('& $cli stop',[StringComparison]::Ordinal)
+ if($call -lt 0 -or $stop -lt 0 -or $call -gt $stop) {
+  throw 'The production uninstaller does not check managed hooks before stopping the Agent.'
+ }
+ Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
+ [void][IO.Directory]::CreateDirectory($hooks)
+ [IO.File]::WriteAllText((Join-Path $hooks 'unmanaged.txt'),'PRESERVE ME')
+ Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
+ Write-Host '[PASS] Uninstaller preflight allows absent hooks and ignores unrelated files.'
+ foreach($scenario in @('PowerShell','Clink','Both')) {
+  if($scenario -in @('PowerShell','Both')) { [IO.File]::WriteAllText($profile,'{}') }
+  if($scenario -in @('Clink','Both')) {
+   [void][IO.Directory]::CreateDirectory((Split-Path $clink -Parent))
+   [IO.File]::WriteAllText($clink,'{}')
+  }
+  $blocked=$false
+  try { Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks }
+  catch {
+   if($_.Exception.Message -notmatch 'Active managed shell hooks found'){throw}
+   $blocked=$true
+  }
+  if(-not $blocked){throw "$scenario active hooks unexpectedly allowed uninstall."}
+  if((Get-FileHash -LiteralPath $dummyAgent -Algorithm SHA256).Hash -ne $agentHash -or
+     (Get-FileHash -LiteralPath $dummyCli -Algorithm SHA256).Hash -ne $cliHash){
+   throw "$scenario preflight changed files."
+  }
+  if(-not [IO.File]::Exists((Join-Path $hooks 'unmanaged.txt'))) {
+   throw "$scenario preflight deleted unrelated user data."
+  }
+  Write-Host "[PASS] $scenario managed hooks block uninstall before Agent stop."
+  Remove-Item -LiteralPath $profile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $clink -Force -ErrorAction SilentlyContinue
+ }
+ Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
+ Write-Host 'PASS: isolated uninstall preflight blocks active hooks and preserves files/state.'
+} finally {
+ Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}

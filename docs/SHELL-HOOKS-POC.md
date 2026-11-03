@@ -497,3 +497,25 @@ Immediately afterward, a **real, read-only** `Manage-NoNappPersistentHooks.ps1 -
 The two GitHub Actions runs for the related commit `ce03a8c` also completed successfully: runs `41645537499` and `41645547499`.
 
 **PASS:** safety preflight rejects correctly consented isolated restore for three active-hook configurations without mutating its isolated installation, and the actual NoNapp installation remains healthy. It **does not verify** a production Recovery Apply or production uninstall, which are still pending release gates. No Agent interruption was performed.
+
+## Real Windows isolated Final Acceptance suite — PASS (2026-11-03)
+
+The user pulled feature HEAD `82a61e5` and ran `tests/manual/Test-FinalAcceptance.ps1` **without** `-AllowAgentInterruption` in PowerShell 7.6.9. All nine isolated test scripts completed successfully:
+
+1. PowerShell profile manager (enable/disable, idempotence, user edits and tamper refusal).
+2. Clink managed scripts (enable/disable, idempotence, collision and tamper refusal).
+3. Installer rollback (10 fault-injection cases covering both initial Agent running states; 2 successful deployments).
+4. Upgrade readiness (running/stopped states, rogue/duplicate processes, changed startup, live-hook journal representations, missing CLI).
+5. Durable recovery checkpoints (STOPPED/RUNNING, tamper refusal).
+6. Recovery catalog, preview, path traversal and unauthorized restore rejection.
+7. Exact recovery consent validation.
+8. Integrated consent-gated isolated recovery (creates and retains a current-version safety checkpoint).
+9. Fully consented recovery refusal for PowerShell, Clink and combined active hook journals.
+
+The test explicitly printed `[PASS] Isolated installation, recovery, consent, PowerShell and Clink suites`, `Real-binaries test skipped (requires -AllowAgentInterruption)`, and `Installed Agent and real Windows startup were not changed.` Post-test installed `doctor` still reported `Agent: RUNNING`, `Login auto-start: CONFIGURED`, executable `FOUND` and error log `none`.
+
+**PASS:** observed on real Windows; the isolated exercise did not stop the installed Agent or prove production restore/uninstall success. PR #4 remains Draft.
+
+## Isolated uninstall preflight guard (new automated safety coverage)
+
+The production `Uninstall-NoNapp.ps1` invokes the extracted read-only `Assert-NoNappUninstallHookReadiness` check before attempting to stop an Agent. It refuses active PowerShell or Clink managed journals as before. The guard is testable with an explicit temporary `HookStateRoot`; the new `tests/manual/Test-UninstallActiveHooksGuard.ps1` checks missing journal root, unrelated files, PowerShell journal, Clink journal, and combined state, and statically verifies the production uninstaller invokes the guard before its first Agent stop. The test **never calls the real uninstaller**, and checks its temporary executable hashes and unrelated file preservation. This is a *safety preflight test*, not proof of a complete real uninstall.

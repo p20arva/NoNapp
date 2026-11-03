@@ -7,14 +7,11 @@ $cli=Join-Path $installDir 'NoNapp.Cli.exe'
 $agent=Join-Path $installDir 'NoNapp.Agent.exe'
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $hookRoot=Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks'
-# Stop before removal, and never erase live managed hook journals or personal logs.
-if ([IO.Directory]::Exists($hookRoot)) {
-    $profiles=@(Get-ChildItem -LiteralPath $hookRoot -Filter 'profile-*.json' -File)
-    $clinkJournal=Join-Path $hookRoot 'Clink\clink-managed.json'
-    if ($profiles.Count -gt 0 -or [IO.File]::Exists($clinkJournal)) {
-        throw 'Active managed shell hooks found. Disable them explicitly before uninstalling NoNapp.'
-    }
-}
+# Refuse uninstall before stopping any Agent if managed shell hooks still exist.
+# This decision is tested against isolated roots in Test-UninstallActiveHooksGuard.ps1.
+. (Join-Path $PSScriptRoot 'NoNapp.UninstallReadiness.ps1')
+Assert-NoNappUninstallHookReadiness -HookStateRoot $hookRoot
+
 if (Test-Path -LiteralPath $cli -PathType Leaf) {
     & $cli stop | Out-Host
     if ($LASTEXITCODE -ne 0) {throw 'Agent could not stop; files and startup entry unchanged.'}
