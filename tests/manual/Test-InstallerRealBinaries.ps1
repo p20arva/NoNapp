@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [switch]$AllowAgentInterruption,
-    [switch]$TestCheckpointRecovery
+    [switch]$TestCheckpointRecovery,
+    [switch]$TestIsolatedUninstall
 )
 $ErrorActionPreference = 'Stop'
 # Explicit opt-in: this live exercise must temporarily stop any installed
@@ -262,6 +263,35 @@ try {
             throw 'Durable checkpoint disappeared after successful recovery.'
         }
         Write-Host '[PASS] Real checkpoint restored the original feature binaries and running/startup state.'
+    }
+    if($TestIsolatedUninstall){
+        # Run the production-shared transaction on REAL published executables
+        # from a disposable folder. No real uninstall script is invoked.
+        . (Join-Path $repo 'installer/NoNapp.UninstallTransaction.ps1')
+        Assert-IsolatedAgent
+        if(-not [IO.File]::Exists($tempCli) -or -not [IO.File]::Exists($tempAgent)){
+            throw 'Isolated executables missing before uninstall.'
+        }
+        $getIsolatedProcesses={
+            Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue |
+                ForEach-Object {[pscustomobject]@{Path=$_.Path}}
+        }
+        $clearSimulatedStartup={
+            $script:runExists=$false
+            $script:runValue=''
+        }
+        $removeArgs=@{
+            InstallDir=$isolated;HookStateRoot=(Join-Path $temp 'hooks');
+            StopAgent=$stopAgent;GetAgentProcesses=$getIsolatedProcesses;
+            RemoveRunEntry=$clearSimulatedStartup
+        }
+        Invoke-NoNappUninstallTransaction @removeArgs
+        if([IO.File]::Exists($tempAgent) -or [IO.File]::Exists($tempCli) -or
+           [IO.Directory]::Exists($isolated) -or $script:runExists -or
+           @(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue).Count -ne 0){
+            throw 'Real-binary isolated uninstall did not clean temporary installation.'
+        }
+        Write-Host '[PASS] Real-binary isolated uninstall removed temporary Agent/CLI and simulated startup.'
     }
     $finished=$true
 } finally {
