@@ -545,3 +545,21 @@ After the isolated uninstaller test passed, the user executed `git pull --ff-onl
 The user's original fixed-path production Uninstaller now delegates its existing operations to a shared transaction with injectable callbacks. It still checks managed hooks before stopping the installed Agent, only deletes known NoNapp executables, preserves unknown files, and removes the current-user Run entry. The transaction performs its own guard before mutations, so the test can exercise the same logic with a disposable install root and simulated Agent/Run state. The existing isolated uninstall guard test's static assertion has been adapted to the new wrapper and transaction.
 
 New `tests/manual/Test-InstallerUninstallLifecycle.ps1` tests first installation, active-hook refusal, failed stop, Agent still running, uninstall with an unrelated file preserved, reinstall of a different sentinel version, removal of an empty directory, and repeated uninstall. It is in Windows CI and the isolated Final Acceptance suite. **No production install/uninstall was performed.** This is *source-level transaction integration* with sentinel files rather than executable-level Windows application installation; the live end-to-end release gate remains untested. PR #4 remains Draft.
+
+## Live Windows isolated install/uninstall/reinstall lifecycle — PASS (2026-11-03)
+
+User fast-forwarded `feature/interactive-shell-hooks` to `ec2c98b` and ran `tests/manual/Test-InstallerUninstallLifecycle.ps1` in PowerShell 7.6.9. Output confirmed:
+
+- `PASS: deployment transaction installed Agent/CLI and verified RUNNING.` and `[PASS] Isolated initial install.`
+- `[PASS] Active hooks reject uninstall before mutation.`
+- `[PASS] Stop failure preserves binaries and startup.`
+- `[PASS] Remaining Agent blocks removal.`
+- A warning `Unknown files remain in installation directory and were preserved.`, followed by `[PASS] Uninstall preserves unrelated file.`; preserving that unrelated sentinel is **expected and desirable**.
+- A second deployment transaction succeeded, then `[PASS] Reinstall restores different version and startup.`
+- `PASS: isolated install/uninstall/reinstall lifecycle and repeated uninstall.`
+
+Post-test `Manage-NoNappPersistentHooks.ps1 -Action Status` showed managed PowerShell 7 and Windows PowerShell profile blocks `ENABLED`, Clink `ENABLED`, CMD AutoRun `PRESENT`, and persistent Clink integration `MANAGED`. Installed CLI `doctor` showed Agent `RUNNING`, login auto-start `CONFIGURED`, installed executable `FOUND`, error log `none`.
+
+The two GitHub Windows Actions runs on commit `ec2c98b` completed with `success` (runs `41656038436`, `41656045322`).
+
+**PASS:** both real Windows execution of the isolated transaction-level lifecycle test and current installed Agent/hook health. The test uses sentinel test files and simulated running/startup callbacks; it **does not** prove end-to-end executable-level physical uninstall/reinstall of production NoNapp. Review of PR #4 remains pending and PR is Draft; no merge, release or real uninstall was performed.
