@@ -58,6 +58,12 @@ jobs:
       - name: Consent-gated recovery integration (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryIntegration.ps1
+      - name: Verify Recovery production surface stays read-only
+        shell: pwsh
+        run: |
+          $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
+          if ($commandScript -match "'Apply'|\"Apply\"|Invoke-NoNappRecoveryWithConsent") { throw 'Production Recovery command unexpectedly exposes apply behavior' }
+          Write-Host 'PASS: user-facing Recovery remains list/preview only'
       - name: Publish self-contained executables
         shell: pwsh
         run: |
