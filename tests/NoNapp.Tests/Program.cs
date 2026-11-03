@@ -1,4 +1,8 @@
 using NoNapp.Poc;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Collections.Concurrent;
+using System.Reflection;
 var checks = 0;
 void Check(bool ok, string description)
 {
@@ -122,9 +126,67 @@ mixedRegistry.Clear();
 Check(mixedRegistry.Count == 0 && !mixedGuard.Transitions.Last(),
     "mixed: global clear releases final watcher");
 
+// Failure-injection: failed Windows release must keep the task registered
+// until a subsequent release succeeds, including watcher reconciliation.
+var retryGuard = new FailOnceReleaseGuard();
+var retryRegistry = new TaskRegistry(retryGuard);
+var retryTracker = new ShellHoldTracker(retryRegistry);
+var retryKey = new TaskKey(-710, 7100);
+Check(retryTracker.Begin(retryKey), "failure injection shell hold begins");
+bool releaseFailed = false;
+try { retryTracker.End(retryKey); } catch (Win32Exception) { releaseFailed = true; }
+Check(releaseFailed && retryTracker.Count == 1 && retryRegistry.Count == 1,
+    "failed shell release retains retryable registry hold");
+Check(retryTracker.End(retryKey) && retryTracker.Count == 0 && retryRegistry.Count == 0,
+    "second shell release completes after failure");
+
+var sweepGuard = new FailOnceReleaseGuard();
+var sweepRegistry = new TaskRegistry(sweepGuard);
+var sweepTracker = new ShellHoldTracker(sweepRegistry);
+Check(sweepTracker.Begin(retryKey), "failure injection sweep hold begins");
+bool sweepFailed = false;
+try { sweepTracker.Sweep(_ => false); } catch (Win32Exception) { sweepFailed = true; }
+Check(sweepFailed && sweepRegistry.Count == 1 && sweepTracker.Count == 1,
+    "failed sweep release remains pending");
+Check(sweepTracker.Sweep(_ => false) == 1 && sweepRegistry.Count == 0,
+    "next sweep clears failed release");
+
+var watchGuard = new FailOnceReleaseGuard();
+var watchRegistry = new TaskRegistry(watchGuard);
+using (var watch = new ProcessWatcher(watchRegistry))
+using (var self = Process.GetCurrentProcess())
+{
+    var watchKey = new TaskKey(self.Id, self.StartTime.ToUniversalTime().Ticks);
+    var field = typeof(ProcessWatcher).GetField("_observed", BindingFlags.Instance | BindingFlags.NonPublic);
+    var end = typeof(ProcessWatcher).GetMethod("End", BindingFlags.Instance | BindingFlags.NonPublic);
+    Check(field is not null && end is not null, "watcher internal release test hooks found");
+    var observed = (ConcurrentDictionary<TaskKey, Process>)field!.GetValue(watch)!;
+    Check(observed.TryAdd(watchKey, self), "watcher tracks isolated process handle");
+    Check(watchRegistry.Start(watchKey, "batch"), "watcher power request begins");
+    end!.Invoke(watch, new object[] { watchKey });
+    Check(observed.ContainsKey(watchKey) && watchRegistry.Count == 1,
+        "watcher retains process observation when power request release fails");
+    end.Invoke(watch, new object[] { watchKey });
+    Check(!observed.ContainsKey(watchKey) && watchRegistry.Count == 0,
+        "watcher retries release and removes observation after success");
+}
+
 Console.WriteLine($"All {checks} tests passed");
 internal sealed class FakePowerGuard : IPowerGuard
 {
     public List<bool> Transitions { get; } = [];
     public void SetActive(bool required) => Transitions.Add(required);
+}
+
+internal sealed class FailOnceReleaseGuard : IPowerGuard
+{
+    private bool _failNextRelease = true;
+    public void SetActive(bool required)
+    {
+        if (!required && _failNextRelease)
+        {
+            _failNextRelease = false;
+            throw new Win32Exception(5, "Injected PowerClearRequest failure");
+        }
+    }
 }
