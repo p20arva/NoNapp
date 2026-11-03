@@ -69,10 +69,9 @@ if($Action -eq 'Enable'){
   return
  }
  $before=Get-CmdAutoRun
- # Never replace a non-Clink AutoRun command. An already installed Clink
- # AutoRun is preserved exactly and is not owned by NoNapp.
- if($before.Exists -and $before.Value -notmatch '(?i)\bclink\b'){
-  throw 'CMD AutoRun belongs to another program. NoNapp will not overwrite it.'
+ # Refuse to take ownership of any existing CMD AutoRun from another app.
+ if($before.Exists){
+  throw 'An existing CMD AutoRun entry needs manual review; NoNapp will not replace it.'
  }
  if([Environment]::GetEnvironmentVariable('CLINK_NOAUTORUN','User') -or
     [Environment]::GetEnvironmentVariable('CLINK_NOAUTORUN','Machine')){
@@ -159,7 +158,8 @@ if($state){
  if([bool]$state.OwnAutoRun){
   Invoke-Clink $clink @('autorun','uninstall')
   $remaining=Get-CmdAutoRun
-  if($remaining.Exists -and $remaining.Value -ne [string]$state.OriginalAutoRun){
+  if($remaining.Exists -ne [bool]$state.OriginalAutoRunExists -or
+     ($remaining.Exists -and $remaining.Value -cne [string]$state.OriginalAutoRun)){
    throw 'Clink was disabled, but CMD AutoRun differs from original state; journal retained.'
   }
  }
