@@ -11,7 +11,8 @@ $tests=@(
  'Test-RecoveryCheckpoint.ps1',
  'Test-RecoveryCommand.ps1',
  'Test-RecoveryConsent.ps1',
- 'Test-RecoveryIntegration.ps1'
+ 'Test-RecoveryIntegration.ps1',
+ 'Test-RecoveryActiveHooksGuard.ps1'
 )
 foreach($name in $tests){
  Write-Host "[acceptance] Starting $name"
