@@ -368,3 +368,16 @@ This runs the isolated manager, transaction, readiness, checkpoint, catalog, con
 ```
 
 The second form temporarily stops and restores the installed Agent and tests actual Agent/CLI executables in a disposable directory, **not** the production installation. If it fails, preserve the diagnostics and examine installed Agent `status`/`doctor` before continuing. The installed-path upgrade, production Apply, automatic hook activation, and safe live uninstall are **still pending explicit rollout approval**. CI syntax-checks the interactive real-binaries script; it does not run it on the hosted runner.
+
+## Final consolidated Windows acceptance — PASS, 2026-11-03
+
+User ran `Test-FinalAcceptance.ps1 -AllowAgentInterruption` on feature commit `1cf438f`. Every isolated manager/transaction/readiness/checkpoint/consent/integration suite passed. In the live disposable-binaries phase the test published real self-contained Agent/CLI, temporarily stopped the installed Agent, performed fresh install, running upgrade, injected rollback, intermediate original-version swap and consent-gated recovery. Both missing consent and invalid confirmation were rejected without modifying the temporary binary hashes or checkpoint inventory. An authorized restore verified the desired binary hashes and the safety checkpoint containing the replaced intermediate version. Cleanup verified original installed binaries and real HKCU Run unchanged; installed Agent restored `RUNNING`. Final line: `[PASS] Final acceptance: isolated suites and real-binary Recovery/Consent completed`. GitHub Windows CI #328 succeeded on the corresponding branch.
+
+**Disposition:** all *isolated* implementation and recovery acceptance gates completed; stop repeating these unless code changes. Remaining production rollout gates are deliberately distinct:
+
+1. **Production recovery apply entrypoint:** user-facing `Recovery-NoNapp.ps1` remains List/Preview only; the underlying consent-gated internal function must be packaged, reviewed, and proven before allowing recovery on installed files. A durable safety checkpoint exists, but checkpoint creation and restore must survive power/process interruption and file-permission problems.
+2. **Real installed-path upgrade:** explicitly approved maintenance window with no active tasks, status/preflight, preservation of original binaries/Run entry and post-update verification; only then execute non-`ValidateOnly` installer. Do not perform unattended production upgrade.
+3. **Persistent shell activation:** reversible, opt-in deployment to actual PowerShell profiles and Clink discovery directory with fresh-session checks, reboot, and re-disable/uninstall verification. Disposable tests alone do not constitute persistent activation.
+4. **Safe uninstall and public release:** verify uninstall/rollback on disposable user profile, preservation of backups/logs, no accidental process/system changes, documentation and CI review. Merge/tag/release only after explicit approval.
+
+**Current status:** PR #4 draft, main untouched, installed binaries and startup unmodified by tests. CI #328 PASS; do not claim public release readiness yet.
