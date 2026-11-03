@@ -13,6 +13,7 @@ $stateRoot=Join-Path $env:LOCALAPPDATA 'NoNapp/ShellHooks'
 $scriptsDir=Join-Path $stateRoot 'ClinkScripts'
 $clinkState=Join-Path $stateRoot 'PersistentClink.json'
 $cmdKey='HKCU:\Software\Microsoft\Command Processor'
+. (Join-Path $PSScriptRoot 'NoNapp.ClinkAutoRun.ps1')
 function Get-CmdAutoRun {
  $has=$false;$value=''
  if(Test-Path -LiteralPath $cmdKey){
@@ -47,8 +48,9 @@ function Show-Status {
  Write-Host ("CMD AutoRun: " + $(if($before.Exists){'PRESENT'}else{'ABSENT'}))
  $state=Read-State
  Write-Host ("NoNapp persistent Clink activation: " + $(if($state){'MANAGED'}else{'NOT MANAGED'}))
- if($state -and $state.OwnAutoRun -and $before.Value -ne [string]$state.InstalledAutoRun) {
-  Write-Warning 'CMD AutoRun has changed since activation; do not overwrite it.'
+ if($state -and ($before.Exists -ne [bool]$state.OriginalAutoRunExists -or
+     ($before.Exists -and $before.Value -cne [string]$state.InstalledAutoRun))) {
+  Write-Warning 'CMD AutoRun changed since activation; NoNapp will not overwrite it.'
  }
 }
 if($Action -eq 'Status'){Show-Status;return}
@@ -69,9 +71,13 @@ if($Action -eq 'Enable'){
   return
  }
  $before=Get-CmdAutoRun
- # Refuse to take ownership of any existing CMD AutoRun from another app.
+ # A standalone Clink-owned CMD AutoRun from the SAME installed Clink is safe to reuse.
+ # Never replace, append to, or uninstall a pre-existing AutoRun entry.
  if($before.Exists){
-  throw 'An existing CMD AutoRun entry needs manual review; NoNapp will not replace it.'
+  if(-not (Test-NoNappClinkAutoRun -AutoRun $before.Value -ClinkExe $clink)){
+   throw 'Existing CMD AutoRun is not a recognized standalone Clink launcher from this installation. No changes made.'
+  }
+  Write-Host '[preflight] Existing Clink CMD AutoRun recognized; preserving its exact value.'
  }
  if([Environment]::GetEnvironmentVariable('CLINK_NOAUTORUN','User') -or
     [Environment]::GetEnvironmentVariable('CLINK_NOAUTORUN','Machine')){
@@ -100,7 +106,12 @@ if($Action -eq 'Enable'){
    if(-not $after.Exists -or $after.Value -notmatch '(?i)\bclink\b'){
     throw 'Clink command succeeded but CMD AutoRun was not set as expected.'
    }
-  }else{$after=$before}
+  }else{
+   $after=Get-CmdAutoRun
+   if(-not $after.Exists -or $after.Value -cne $before.Value){
+    throw 'Existing Clink CMD AutoRun changed during registration. NoNapp will not overwrite it.'
+   }
+  }
   [void][IO.Directory]::CreateDirectory($stateRoot)
   $entry=[ordered]@{
    Version=1;ClinkExe=$clink;ScriptsDirectory=$scriptsDir;

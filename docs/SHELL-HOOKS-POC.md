@@ -398,3 +398,11 @@ git pull --ff-only
 ```
 
 Inspect status, current user CMD AutoRun and known portable Clink path before any Enable. Run `Enable` only after the owner confirms that no active commands need protection and that a change to new CMD/PowerShell sessions is acceptable. Actual profile/Clink persistent activation, fresh-session A/B/C `powercfg /requests`, reboot and reversible Disable remain **pending live Windows acceptance**. If the existing AutoRun is present, do not force-enable: inspect and design an ownership-preserving integration first. If setup errors, do not manually delete profile blocks/journals; preserve diagnostics. An isolated CI smoke test checks Status and rejection of a nonexistent Clink executable. CI does not perform permanent activation.
+
+## Existing Clink AutoRun compatibility (2026-11-03)
+
+Clink 1.9.35 installed via WinGet may configure CMD AutoRun itself while remaining absent from the PowerShell PATH. The user's observed value is "C:\Program Files (x86)\clink\clink.bat" inject --autorun --profile ~\clink.
+
+The persistent manager now accepts a standalone quoted Clink batch launcher only when it is in the same directory as the explicitly selected Clink command binary. Chained commands, redirected output, foreign launchers and altered switches remain blocked. With an existing Clink entry, the manager only registers its dedicated NoNapp Lua scripts directory via Clink installscripts; it never invokes autorun install/uninstall on the pre-existing entry. The exact AutoRun is verified unchanged after registration and stored for diagnostic comparison. Disable deregisters only NoNapp's scripts, removes managed Lua/profile blocks and leaves third-party AutoRun untouched. CI tests recognition without registry edits.
+
+For the real Windows activation, identify an existing Clink command executable in the recorded installation directory and pass its full path using -ClinkExe. Do not run Enable until CI passes, no protected jobs are active and the installed Agent/CLI compatibility is confirmed. Real activation/Disable/reboot gates remain open and PR #4 stays draft.
