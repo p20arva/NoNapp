@@ -344,3 +344,7 @@ CI runs `tests/manual/Test-RecoveryCheckpoint.ps1` with temporary directories an
 ```
 
 **Recovery read-only command local Windows PASS — 2026-11-02.** User ran `Test-RecoveryCommand.ps1` on branch `5da7c64` and obtained `PASS: recovery catalog, preview, checkpoint tamper, traversal and unauthorized restore rejection`. Next, `Recovery-NoNapp.ps1 -Action List` reported `[recovery] READ-ONLY. No Agent, installed file or registry changes.` and `[recovery] No completed checkpoints found.` This is expected prior to the first real installed-path upgrade. CI #296 had already passed. The user-facing restore/apply operation remains disabled; no production upgrade or rollback has been performed.
+
+### Consent-gated Recovery Integration local Windows PASS — 2026-11-03
+
+User ran `tests/manual/Test-RecoveryIntegration.ps1` after updating to `ad22c8c`. On a temporary install tree, the combined consent/restore path refused unauthorized recovery, created a current-version safety checkpoint, restored the original Agent/CLI test bytes, verified the previous STOPPED/no-AutoStart state and retained the safety checkpoint. Terminal output ended with `PASS: integrated recovery refuses unauthorized requests and restores files/state with safety checkpoint`. Windows CI #316 passed the same isolated integration. This is **not** an installed-path restore and uses mocked callbacks; user-facing Apply remains disabled pending real executable and recovery/rollback acceptance.
