@@ -519,3 +519,17 @@ The test explicitly printed `[PASS] Isolated installation, recovery, consent, Po
 ## Isolated uninstall preflight guard (new automated safety coverage)
 
 The production `Uninstall-NoNapp.ps1` invokes the extracted read-only `Assert-NoNappUninstallHookReadiness` check before attempting to stop an Agent. It refuses active PowerShell or Clink managed journals as before. The guard is testable with an explicit temporary `HookStateRoot`; the new `tests/manual/Test-UninstallActiveHooksGuard.ps1` checks missing journal root, unrelated files, PowerShell journal, Clink journal, and combined state, and statically verifies the production uninstaller invokes the guard before its first Agent stop. The test **never calls the real uninstaller**, and checks its temporary executable hashes and unrelated file preservation. This is a *safety preflight test*, not proof of a complete real uninstall.
+
+## Live Windows isolated uninstall safety guard — PASS (2026-11-03)
+
+User fast-forwarded local `feature/interactive-shell-hooks` to `8daf699` and ran `tests/manual/Test-UninstallActiveHooksGuard.ps1` in PowerShell 7.6.9. The observed output was:
+
+- `[PASS] Uninstaller preflight allows absent hooks and ignores unrelated files.`
+- `[PASS] PowerShell managed hooks block uninstall before Agent stop.`
+- `[PASS] Clink managed hooks block uninstall before Agent stop.`
+- `[PASS] Both managed hooks block uninstall before Agent stop.`
+- `PASS: isolated uninstall preflight blocks active hooks and preserves files/state.`
+
+Follow-up real `Manage-NoNappPersistentHooks.ps1 -Action Status` returned both PowerShell7 and WindowsPowerShell `ENABLED`, Clink `ENABLED`, `CMD AutoRun: PRESENT`, Clink persistent activation `MANAGED`. Installed CLI `doctor` returned Agent `RUNNING`, login auto-start `CONFIGURED`, Agent executable `FOUND`, and `Error log: none`.
+
+**PASS:** isolated uninstaller refusal for active managed hook configurations; installed NoNapp remains healthy. The test **does not actually invoke production Uninstall-NoNapp.ps1** and thus does not prove the runtime rejection path or full uninstall/reinstall success. No uninstallation, Agent interruption, recovery apply, merge or release took place; PR #4 remains draft.
