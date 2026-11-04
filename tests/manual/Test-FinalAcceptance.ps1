@@ -13,6 +13,7 @@ $tests=@(
  'Test-RecoveryConsent.ps1',
  'Test-RecoveryIntegration.ps1',
  'Test-RecoveryActiveHooksGuard.ps1',
+ 'Test-ProductionRecoveryApply.ps1',
  'Test-UninstallActiveHooksGuard.ps1',
  'Test-InstallerUninstallLifecycle.ps1'
 )
