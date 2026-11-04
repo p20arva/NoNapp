@@ -17,9 +17,10 @@ function Invoke-NoNappRecoveryWithConsent {
   [Parameter(Mandatory)][scriptblock]$IsRunning,
   [Parameter(Mandatory)][scriptblock]$StopAgent,
   [Parameter(Mandatory)][scriptblock]$StartAgent,
-  [Parameter(Mandatory)][scriptblock]$GetAgentStatus
+  [Parameter(Mandatory)][scriptblock]$GetAgentStatus,
+  [scriptblock]$PreMutationGuard
  )
  $ErrorActionPreference='Stop'
  [void](Assert-NoNappRecoveryConsent -CheckpointId $CheckpointId -AllowAgentInterruption:$AllowAgentInterruption -Confirmation $Confirmation)
- Invoke-NoNappAuthorizedRecovery -CheckpointId $CheckpointId -ExplicitlyAuthorized $true -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -HookStateRoot $HookStateRoot -ReadRunEntry $ReadRunEntry -WriteRunEntry $WriteRunEntry -GetAgentProcesses $GetAgentProcesses -IsRunning $IsRunning -StopAgent $StopAgent -StartAgent $StartAgent -GetAgentStatus $GetAgentStatus
+ Invoke-NoNappAuthorizedRecovery -CheckpointId $CheckpointId -ExplicitlyAuthorized $true -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -HookStateRoot $HookStateRoot -ReadRunEntry $ReadRunEntry -WriteRunEntry $WriteRunEntry -GetAgentProcesses $GetAgentProcesses -IsRunning $IsRunning -StopAgent $StopAgent -StartAgent $StartAgent -GetAgentStatus $GetAgentStatus -PreMutationGuard $PreMutationGuard
 }
