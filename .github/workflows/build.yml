@@ -20,6 +20,65 @@ jobs:
         run: dotnet build src/NoNapp.Cli/NoNapp.Cli.csproj -c Release
       - name: Deterministic tests
         run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj -c Release
+      - name: Parse manual PowerShell test scripts
+        shell: pwsh
+        run: |
+          $scripts = @(Get-ChildItem tests/manual -Filter '*.ps1' -File) + @(Get-ChildItem installer -Filter '*.ps1' -File) + @(Get-ChildItem integrations/shellhooks -Filter '*.ps1' -File)
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$($script.Name): $_" }
+              throw "PowerShell parsing failed: $($script.Name)"
+            }
+            Write-Host "PASS: $($script.Name)"
+          }
+      - name: Verify reversible PowerShell profile manager
+        shell: pwsh
+        run: .\tests\manual\Test-PowerShellProfileManager.ps1
+      - name: Verify opt-in Clink script manager
+        shell: pwsh
+        run: .\tests\manual\Test-NoNappClinkManager.ps1
+      - name: Fault-injection installer rollback (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-InstallerRollback.ps1
+      - name: Upgrade readiness preflight (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-UpgradeReadiness.ps1
+      - name: Durable recovery checkpoint restore (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryCheckpoint.ps1
+      - name: Recovery command catalog and preview (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryCommand.ps1
+      - name: Recovery consent isolated test
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryConsent.ps1
+      - name: Consent-gated recovery integration (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryIntegration.ps1
+      - name: Reject recovery while persistent hooks are active (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryActiveHooksGuard.ps1
+      - name: Refuse uninstall while managed hooks are active (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-UninstallActiveHooksGuard.ps1
+      - name: Install uninstall reinstall lifecycle (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-InstallerUninstallLifecycle.ps1
+      - name: Verify Recovery production surface stays read-only
+        shell: pwsh
+        run: |
+          $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
+          if ($commandScript.Contains('Invoke-NoNappRecoveryWithConsent') -or $commandScript.Contains("'Apply'")) { throw 'Production Recovery command unexpectedly exposes apply behavior' }
+          Write-Host 'PASS: user-facing Recovery remains list/preview only'
+      - name: Recognize pre-existing Clink AutoRun without ownership
+        shell: pwsh
+        run: .\tests\manual\Test-ClinkAutoRunRecognition.ps1
+      - name: Persistent hooks status and fail-closed preflight
+        shell: pwsh
+        run: .\tests\manual\Test-PersistentHooksStatus.ps1
       - name: Publish self-contained executables
         shell: pwsh
         run: |

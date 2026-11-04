@@ -4,7 +4,7 @@
 
 NoNapp is an **experimental** Windows utility to prevent inactivity-triggered system sleep *while recognized jobs execute*, and release the request afterward. It should eventually be an install-once tool for interactive PowerShell/CMD, scripts, BAT/CMD launched by double-click, Windows shortcuts and chosen executables.
 
-> **Current stage:** v0.1 experimental proof of concept. **Not installed automatically, not production-ready, and not yet validated on Windows hardware.** The current PoC covers the native sleep API and a limited process watcher only. It does **not** yet intercept all interactive terminal commands or support every shortcut.
+> **Current stage:** experimental development, not yet a public release. The native power-request agent, per-user login autostart, self-contained Windows installer, experimental process watcher, and opt-in persistent PowerShell/CMD integrations are implemented on the `feature/interactive-shell-hooks` branch. Real Windows 11 testing confirms automatic sleep-request acquire/release for ordinary commands in Windows PowerShell 5.1, PowerShell 7.6.9 and CMD with Clink 1.9.35, including Ctrl+C in PowerShell 7 and normal behavior after reboot. These are observed test cases, **not a guarantee that all commands, launch methods or Windows configurations are covered**.
 
 ## Quick start for developers
 
@@ -19,7 +19,37 @@ dotnet run --project .\src\NoNapp.Poc -- hold 90
 dotnet run --project .\src\NoNapp.Poc -- watch
 ```
 
-For Windows manual verification see **[PoC testing instructions](docs/POC-TESTING.md)**. Verify the system power request with `powercfg /requests` while a task runs, then repeat after it exits.
+For Windows manual verification see the [PoC testing instructions](docs/POC-TESTING.md), [agent tests](docs/AGENT-TESTING.md), and the [interactive shell hooks test log](docs/SHELL-HOOKS-POC.md). Verify the system power request with `powercfg /requests` in a separate **elevated PowerShell started with `-NoProfile`** while a task runs, then repeat after it exits. Without `-NoProfile`, the measuring shell's own NoNapp hook may briefly trigger a SYSTEM request.
+
+
+## Experimental persistent shell integration (feature branch)
+
+**Developer/tester setup, not a public one-click release.** The installed Agent and CLI must first be upgraded together to feature-compatible binaries using the recovery-aware installer and its readiness checks. Do not overwrite binaries while jobs are active. See the [shell hook testing and rollout log](docs/SHELL-HOOKS-POC.md) before enabling anything.
+
+Clink is a separate dependency for CMD integration. From a Windows PowerShell 5.1 or PowerShell 7 console in the repository directory, after the correct Agent/CLI installation and Clink verification, the opt-in manager supports:
+
+```powershell
+# Read-only: inspect managed PowerShell and CMD/Clink integration.
+.\installer\Manage-NoNappPersistentHooks.ps1 -Action Status
+
+# Opt in for NEW PowerShell/CMD ConsoleHost sessions.
+.\installer\Manage-NoNappPersistentHooks.ps1 -Action Enable -ClinkExe 'C:\Program Files (x86)\clink\clink_x64.exe'
+
+# Remove only the managed PowerShell profile blocks and Clink scripts.
+.\installer\Manage-NoNappPersistentHooks.ps1 -Action Disable
+```
+
+The `-ClinkExe` example is installation-specific: use an **existing executable in the matching Clink installation directory**. Existing CMD AutoRun commands are accepted only if they match a recognized standalone Clink launcher for that same installation; arbitrary or combined commands are rejected instead of overwritten. PowerShell profile backups and manager journals are kept for safer reversibility. Restart shells to test the newly enabled or disabled hooks. Disable managed hooks **before** any NoNapp upgrade or uninstall.
+
+### What is verified
+
+- Real Windows PowerShell 5.1 and PowerShell 7.6.9: persistent hook autoload, `Start-Sleep` raises and releases the SYSTEM power request; `DISPLAY` stays unaffected.
+- Real CMD / Clink 1.9.35: a long `timeout` raises and releases the SYSTEM power request.
+- Real PowerShell 7: Ctrl+C interruption releases the request.
+- Real Windows reboot: installed Agent auto-starts and the PowerShell 7 hook continues working. An independent `pwsh.exe -NoProfile` measuring console confirmed `SYSTEM: None` before and after a command.
+- Real persistent hooks Enable → Disable → Enable: PowerShell and CMD runtime checks passed again after reactivation; existing Clink AutoRun remained unchanged during Disable.
+
+Production recovery restore, all uninstall/upgrade edge cases, and broad cross-device compatibility remain **release gates**, not claims of completion. The GitHub pull request remains Draft pending review and explicit approval.
 
 ## Product roadmap
 
@@ -33,7 +63,7 @@ The prototype requests `PowerRequestSystemRequired` **only**, so it does not int
 
 - Watcher: long-running `cmd.exe /c <something.bat|cmd>`, `pwsh.exe/powershell.exe -File <script.ps1>`, and `python.exe/py.exe <script.py>` where process metadata is accessible.
 - Windows shortcuts may work **only** when their launched target matches one of these patterns; arbitrary GUI applications are not blanket-protected.
-- Interactive shell hooks, auto-start, install/uninstall, rule config, GUI/tray, and reliable descendant tracking are **future work**.
+- Interactive PowerShell 5.1/7 and CMD/Clink shell hooks, per-user Agent auto-start, and install/uninstall scripts are present in the feature branch. The shell hooks are **opt-in**, not silently installed as part of installing the Agent. The full range of custom prompts, remoting, shortcuts, generic executables, reliable descendant tracking, and all interrupted/crash scenarios remains unverified; GUI/tray and arbitrary executable rules are not part of the validated scope.
 
 ## License
 

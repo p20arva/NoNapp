@@ -8,6 +8,7 @@ public static class AgentControl
 {
     public const string MutexName = @"Local\NoNapp.Agent.SingleInstance.v1";
     public const string StopEventName = @"Local\NoNapp.Agent.Stop.v1";
+    public const string ShellPipeName = "NoNapp.Agent.Shell.v1";
 
     public static bool IsRunning()
     {
