@@ -39,6 +39,7 @@ try {
    ReadRunEntry=$read;WriteRunEntry=$write;GetAgentProcesses=$processes
    GetAgentStatus=$statusProbe;IsRunning=$isRunning;StopAgent=$stop;StartAgent=$start
    GetPotentialBusyProcesses=$busyProbe;GetUnexpectedHookEvidence=$hookProbe
+   AgentLeaseName=('Local\NoNapp.RecoveryIsolated.'+[guid]::NewGuid().ToString('N'))
  }
  function Assert-Refused([string]$label,[string]$expected) {
    $prior=@(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count
