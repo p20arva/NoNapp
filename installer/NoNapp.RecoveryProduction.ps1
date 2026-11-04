@@ -63,7 +63,8 @@ function Invoke-NoNappProductionRecovery {
         [Parameter(Mandatory)][scriptblock]$StopAgent,
         [Parameter(Mandatory)][scriptblock]$StartAgent,
         [Parameter(Mandatory)][scriptblock]$GetPotentialBusyProcesses,
-        [Parameter(Mandatory)][scriptblock]$GetUnexpectedHookEvidence
+        [Parameter(Mandatory)][scriptblock]$GetUnexpectedHookEvidence,
+        [string]$AgentLeaseName='Local\NoNapp.Agent.SingleInstance.v1'
     )
     $ErrorActionPreference='Stop'
     [void](Assert-NoNappRecoveryConsent -CheckpointId $CheckpointId -AllowAgentInterruption:$AllowAgentInterruption -Confirmation $Confirmation)
@@ -78,7 +79,7 @@ function Invoke-NoNappProductionRecovery {
     [void](Assert-NoNappProductionRecoveryReadiness @admission)
     $state=[pscustomobject]@{Lease=$null}
     try {
-        $state.Lease=Enter-NoNappRecoveryAgentLease
+        $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
         [void](Assert-NoNappProductionRecoveryReadiness @admission)
         $recheck={ [void](Assert-NoNappProductionRecoveryReadiness @admission) }
         # The real Agent must acquire its singleton mutex to start. Release
@@ -95,7 +96,7 @@ function Invoke-NoNappProductionRecovery {
                 if(-not [bool](& $IsRunning $exe)){
                     # Failure happened before an Agent acquired the mutex.
                     # Reacquire it for transactional rollback to old binaries.
-                    $state.Lease=Enter-NoNappRecoveryAgentLease
+                    $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
                 }
                 throw $original
             }
@@ -107,7 +108,7 @@ function Invoke-NoNappProductionRecovery {
                 throw 'Recovery Agent did not stop; refusing to reacquire singleton mutex.'
             }
             # During rollback, stop and own the mutex BEFORE restoring files.
-            $state.Lease=Enter-NoNappRecoveryAgentLease
+            $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
         }
         $apply=@{
             CheckpointId=$CheckpointId;AllowAgentInterruption=$AllowAgentInterruption;Confirmation=$Confirmation;
