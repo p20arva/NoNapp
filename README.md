@@ -80,9 +80,10 @@ The feature branch adds a separately opted-in production recovery action to the 
 - Managed PowerShell and Clink hooks must be disabled; unexpected profile markers and Clink script fragments block recovery.
 - Other supported command interpreter processes must be closed; unknown or uninspectable process state blocks recovery.
 - The engine creates a durable previous-version safety checkpoint, then rechecks both checkpoint integrity and readiness before copying files.
+- During executable replacement, Recovery owns the existing per-logon-session NoNapp Agent singleton mutex, blocking other compatible Agent instances from starting. The lease is released before the deliberate restored-Agent start, including its failure/rollback paths. Separate-process tests cover contention, reentrant acquisition and release.
 - The restored binary hashes, login startup, process path and running state are verified. Incomplete rollback retains diagnostics and backups.
 - Public entrypoint uses fixed current-user installation and recovery paths. It does not edit the Windows power plan.
 
-The admission check is conservative, but is not an OS-level lock: it cannot guarantee that a new process does not start between checks. A production smoke test remains required before release.
+The mutex lock is cooperative protection for NoNapp Agent startup only, not a system-wide process-creation lock. It does not prevent third-party scripts or commands from starting, nor eliminate all races once the lease is released for the restored Agent to start. The admission check remains conservative, and a production smoke test is required before release.
 
 See https://github.com/p20arva/NoNapp/issues/6 .
