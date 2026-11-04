@@ -67,6 +67,9 @@ jobs:
       - name: Install uninstall reinstall lifecycle (isolated)
         shell: pwsh
         run: .\tests\manual\Test-InstallerUninstallLifecycle.ps1
+      - name: Agent singleton mutex lease and external-process contention (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryAgentLease.ps1
       - name: Production recovery admission and consent (isolated)
         shell: pwsh
         run: .\tests\manual\Test-ProductionRecoveryApply.ps1
