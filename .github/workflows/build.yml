@@ -75,7 +75,7 @@ jobs:
         run: |
           $source = Get-Content installer/Recovery-NoNapp.ps1 -Raw
           if ($source -notmatch "'List','Preview','Apply'") { throw 'Recovery actions missing' }
-          if ($source -notmatch "if\(\$Action -eq 'Preview'\)") { throw 'Preview branch missing' }
+          if (-not $source.Contains('if($Action -eq ''Preview'')')) { throw 'Preview branch missing' }
           Write-Host 'PASS: production Apply is explicit; List and Preview use distinct read-only paths'
       - name: Recognize pre-existing Clink AutoRun without ownership
         shell: pwsh
