@@ -119,7 +119,7 @@ try {
  $script:probeCount=0
  $statusProbe={param($exe)
    $script:probeCount++
-   if($script:probeCount -ge 3){return 'UNKNOWN'}
+   if($script:probeCount -ge 4){return 'UNKNOWN'}
    return 'Agent: STOPPED'
  }
  $parameters.GetAgentStatus=$statusProbe
