@@ -101,7 +101,8 @@ function Invoke-NoNappAuthorizedRecovery {
           [Parameter(Mandatory)][scriptblock]$IsRunning,
           [Parameter(Mandatory)][scriptblock]$StopAgent,
           [Parameter(Mandatory)][scriptblock]$StartAgent,
-          [Parameter(Mandatory)][scriptblock]$GetAgentStatus)
+          [Parameter(Mandatory)][scriptblock]$GetAgentStatus,
+          [scriptblock]$PreMutationGuard)
     if (-not $ExplicitlyAuthorized) {throw 'Restore requires explicit interruption authorization.'}
     $selected=Resolve-NoNappRecoverySelection -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -CheckpointId $CheckpointId
     $check=Test-NoNappUpgradeReadiness -InstallDir $InstallDir -HookStateRoot $HookStateRoot -ReadRunEntry $ReadRunEntry -GetAgentProcesses $GetAgentProcesses -GetAgentStatus $GetAgentStatus
@@ -112,6 +113,7 @@ function Invoke-NoNappAuthorizedRecovery {
     try {
         # Verify the selected source a second time immediately before mutation.
         $selected=Resolve-NoNappRecoverySelection -RecoveryRoot $RecoveryRoot -InstallDir $InstallDir -CheckpointId $CheckpointId
+        if ($PreMutationGuard) { & $PreMutationGuard }
         Restore-NoNappRecoveryCheckpoint -Checkpoint $selected.Directory -InstallDir $InstallDir -RecoveryRoot $RecoveryRoot -IsRunning $IsRunning -StopAgent $StopAgent -StartAgent $StartAgent -ReadRunEntry $ReadRunEntry -WriteRunEntry $WriteRunEntry
         $after=Test-NoNappRecoveryCheckpoint -Checkpoint $selected.Directory -InstallDir $InstallDir
         $shaAgent=(Get-FileHash -LiteralPath (Join-Path $InstallDir 'NoNapp.Agent.exe') -Algorithm SHA256).Hash
