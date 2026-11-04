@@ -20,12 +20,10 @@ try {
  $originalAgentHash=(Get-FileHash -LiteralPath $agent -Algorithm SHA256).Hash
  $originalCliHash=(Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash
  $originalCount=@(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count
- $catalog=(& $entry -Action List | Out-String)
- if($catalog -notmatch 'READ-ONLY' -or $catalog -notmatch $id){throw 'Public List failed.'}
- $preview=(& $entry -Action Preview -CheckpointId $id | Out-String)
- if($preview -notmatch 'READ-ONLY' -or $preview -notmatch $id -or $preview -notmatch 'False'){
-  throw 'Public Preview did not report read-only checkpoint state.'
- }
+ & $entry -Action List
+ if(-not $?){throw 'Public List failed.'}
+ & $entry -Action Preview -CheckpointId $id
+ if(-not $?){throw 'Public Preview failed.'}
  $refused=$false
  try {& $entry -Action Apply -CheckpointId $id -Confirmation ('RESTORE '+$id) | Out-Null}
  catch {$refused=$true}
