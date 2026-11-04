@@ -21,8 +21,43 @@ try {
  $script:mutations=0
  $script:guardCalls=0
  $script:failSecondCheck=$false
+ $script:expectMutexDuringWrite=$false
+ $script:mutexCheckedDuringWrite=$false
+ $script:mutexName='Local\NoNapp.RecoveryIsolated.'+[guid]::NewGuid().ToString('N')
+ function Test-ExternalMutexAvailable([string]$name){
+  $job=Start-Job -ArgumentList $name -ScriptBlock {
+   param($name)
+   $h=[System.Threading.Mutex]::new($false,[string]$name)
+   $owned=$false
+   try {
+    try {$owned=$h.WaitOne(0)}
+    catch [System.Threading.AbandonedMutexException] {$owned=$true}
+    return $owned
+   }finally {
+    if($owned){$h.ReleaseMutex()}
+    $h.Dispose()
+   }
+  }
+  try {
+   if(-not (Wait-Job -Job $job -Timeout 20)){throw 'External recovery race probe timed out.'}
+   if($job.State -ne 'Completed'){throw "External recovery race probe failed: $($job.State)"}
+   return [bool](Receive-Job -Job $job -ErrorAction Stop)
+  }finally {
+   Stop-Job -Job $job -ErrorAction SilentlyContinue
+   Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+  }
+ }
  $read={return @{Exists=$script:runPresent;Value=$script:runValue}}
- $write={param($present,$value) $script:mutations++;$script:runPresent=[bool]$present;$script:runValue=[string]$value}
+ $write={
+  param($present,$value)
+  if($script:expectMutexDuringWrite){
+   if(Test-ExternalMutexAvailable $script:mutexName){
+    throw 'Concurrent Agent-like process acquired singleton mutex during restore mutation.'
+   }
+   $script:mutexCheckedDuringWrite=$true
+  }
+  $script:mutations++;$script:runPresent=[bool]$present;$script:runValue=[string]$value
+ }
  $isRunning={param($exe)return $script:running}
  $stop={param($exe)$script:mutations++;$script:running=$false}
  $start={param($exe)$script:mutations++;$script:running=$true}
@@ -39,7 +74,7 @@ try {
    ReadRunEntry=$read;WriteRunEntry=$write;GetAgentProcesses=$processes
    GetAgentStatus=$statusProbe;IsRunning=$isRunning;StopAgent=$stop;StartAgent=$start
    GetPotentialBusyProcesses=$busyProbe;GetUnexpectedHookEvidence=$hookProbe
-   AgentLeaseName=('Local\NoNapp.RecoveryIsolated.'+[guid]::NewGuid().ToString('N'))
+   AgentLeaseName=$script:mutexName
  }
  function Assert-Refused([string]$label,[string]$expected) {
    $prior=@(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count
@@ -101,7 +136,16 @@ try {
  Write-Host '[PASS] Second admission failure retains current binaries and safety checkpoint.'
  $script:probeCount=0
  $parameters.GetAgentStatus={param($exe) return 'Agent: STOPPED'}
+ $script:expectMutexDuringWrite=$true
  $result=Invoke-NoNappProductionRecovery @parameters -AllowAgentInterruption -Confirmation ('RESTORE '+$id)
+ $script:expectMutexDuringWrite=$false
+ if(-not $script:mutexCheckedDuringWrite){
+  throw 'Expected external process race probe was not exercised during restored startup mutation.'
+ }
+ if(-not (Test-ExternalMutexAvailable $script:mutexName)){
+  throw 'Recovery singleton mutex was not released after a successful restore.'
+ }
+ Write-Host '[PASS] Concurrent Agent-like start blocked during file replacement; mutex released after restore.'
  if([IO.File]::ReadAllText($agent) -ne 'OLD_AGENT' -or [IO.File]::ReadAllText($cli) -ne 'OLD_CLI'){
     throw 'Authorized stopped-Agent recovery failed.'
  }
