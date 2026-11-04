@@ -34,7 +34,7 @@ try {
  $id=(Split-Path $checkpoint -Leaf).Substring(11)
  [IO.File]::WriteAllText($agent,'NEW_AGENT')
  [IO.File]::WriteAllText($cli,'NEW_CLI')
- $args=@{
+ $parameters=@{
    CheckpointId=$id;RecoveryRoot=$recovery;InstallDir=$install;HookStateRoot=$hooks
    ReadRunEntry=$read;WriteRunEntry=$write;GetAgentProcesses=$processes
    GetAgentStatus=$statusProbe;IsRunning=$isRunning;StopAgent=$stop;StartAgent=$start
@@ -44,7 +44,7 @@ try {
    $prior=@(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count
    $script:mutations=0
    $rejected=$false;$msg=''
-   try {Invoke-NoNappProductionRecovery @args -AllowAgentInterruption -Confirmation ('RESTORE '+$id)|Out-Null}
+   try {Invoke-NoNappProductionRecovery @parameters -AllowAgentInterruption -Confirmation ('RESTORE '+$id)|Out-Null}
    catch {$rejected=$true;$msg=$_.Exception.Message}
    if(-not $rejected -or $msg -notmatch $expected){throw "$label was not refused as expected: $msg"}
    if($script:mutations -ne 0 -or [IO.File]::ReadAllText($agent) -ne 'NEW_AGENT' -or
@@ -56,7 +56,7 @@ try {
  }
  $prior=@(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count
  $denied=$false
- try {Invoke-NoNappProductionRecovery @args -Confirmation ('RESTORE '+$id)|Out-Null}catch{$denied=$true}
+ try {Invoke-NoNappProductionRecovery @parameters -Confirmation ('RESTORE '+$id)|Out-Null}catch{$denied=$true}
  if(-not $denied -or @(Get-ChildItem -LiteralPath $recovery -Directory -Filter 'checkpoint-*').Count -ne $prior){
    throw 'Missing interruption flag was not refused before checkpoint.'
  }
@@ -86,9 +86,9 @@ try {
    if($script:probeCount -ge 3){return 'UNKNOWN'}
    return 'Agent: STOPPED'
  }
- $args.GetAgentStatus=$statusProbe
+ $parameters.GetAgentStatus=$statusProbe
  $blocked=$false
- try {Invoke-NoNappProductionRecovery @args -AllowAgentInterruption -Confirmation ('RESTORE '+$id)|Out-Null}
+ try {Invoke-NoNappProductionRecovery @parameters -AllowAgentInterruption -Confirmation ('RESTORE '+$id)|Out-Null}
  catch {if($_.Exception.Message -notmatch 'Production recovery BLOCKED'){throw};$blocked=$true}
  if(-not $blocked -or [IO.File]::ReadAllText($agent) -ne 'NEW_AGENT' -or
     [IO.File]::ReadAllText($cli) -ne 'NEW_CLI'){
@@ -99,8 +99,8 @@ try {
  }
  Write-Host '[PASS] Second admission failure retains current binaries and safety checkpoint.'
  $script:probeCount=0
- $args.GetAgentStatus={param($exe) return 'Agent: STOPPED'}
- $result=Invoke-NoNappProductionRecovery @args -AllowAgentInterruption -Confirmation ('RESTORE '+$id)
+ $parameters.GetAgentStatus={param($exe) return 'Agent: STOPPED'}
+ $result=Invoke-NoNappProductionRecovery @parameters -AllowAgentInterruption -Confirmation ('RESTORE '+$id)
  if([IO.File]::ReadAllText($agent) -ne 'OLD_AGENT' -or [IO.File]::ReadAllText($cli) -ne 'OLD_CLI'){
     throw 'Authorized stopped-Agent recovery failed.'
  }
