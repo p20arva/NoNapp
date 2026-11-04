@@ -2,6 +2,7 @@
 # Production admission gate. Public entrypoint always supplies fixed current-user
 # paths and real Windows callbacks. Injectable callbacks are for isolated tests.
 . (Join-Path $PSScriptRoot 'NoNapp.RecoveryIntegration.ps1')
+. (Join-Path $PSScriptRoot 'NoNapp.RecoveryAgentLease.ps1')
 
 function Assert-NoNappProductionRecoveryReadiness {
     [CmdletBinding()]
@@ -71,15 +72,54 @@ function Invoke-NoNappProductionRecovery {
         ReadRunEntry=$ReadRunEntry;GetAgentProcesses=$GetAgentProcesses;GetAgentStatus=$GetAgentStatus;
         GetPotentialBusyProcesses=$GetPotentialBusyProcesses;GetUnexpectedHookEvidence=$GetUnexpectedHookEvidence
     }
+    # The original Agent singleton mutex protects the copy interval even
+    # against a newly arriving compatible Agent, including older builds.
+    # Acquire only after read-only admission; recheck while holding it.
     [void](Assert-NoNappProductionRecoveryReadiness @admission)
-    # Check again after creating a safety checkpoint but before any restore.
-    $recheck={ [void](Assert-NoNappProductionRecoveryReadiness @admission) }
-    $apply=@{
-        CheckpointId=$CheckpointId;AllowAgentInterruption=$AllowAgentInterruption;Confirmation=$Confirmation;
-        RecoveryRoot=$RecoveryRoot;InstallDir=$InstallDir;HookStateRoot=$HookStateRoot;
-        ReadRunEntry=$ReadRunEntry;WriteRunEntry=$WriteRunEntry;GetAgentProcesses=$GetAgentProcesses;
-        GetAgentStatus=$GetAgentStatus;IsRunning=$IsRunning;StopAgent=$StopAgent;
-        StartAgent=$StartAgent;PreMutationGuard=$recheck
+    $state=[pscustomobject]@{Lease=$null}
+    try {
+        $state.Lease=Enter-NoNappRecoveryAgentLease
+        [void](Assert-NoNappProductionRecoveryReadiness @admission)
+        $recheck={ [void](Assert-NoNappProductionRecoveryReadiness @admission) }
+        # The real Agent must acquire its singleton mutex to start. Release
+        # immediately before the intentional start, never during file copy.
+        $guardedStart={
+            param([string]$exe)
+            if($state.Lease -and $state.Lease.Owned){
+                Exit-NoNappRecoveryAgentLease -Lease $state.Lease
+            }
+            try {
+                & $StartAgent $exe
+            } catch {
+                $original=$_
+                if(-not [bool](& $IsRunning $exe)){
+                    # Failure happened before an Agent acquired the mutex.
+                    # Reacquire it for transactional rollback to old binaries.
+                    $state.Lease=Enter-NoNappRecoveryAgentLease
+                }
+                throw $original
+            }
+        }
+        $guardedStop={
+            param([string]$exe)
+            & $StopAgent $exe
+            if([bool](& $IsRunning $exe)){
+                throw 'Recovery Agent did not stop; refusing to reacquire singleton mutex.'
+            }
+            # During rollback, stop and own the mutex BEFORE restoring files.
+            $state.Lease=Enter-NoNappRecoveryAgentLease
+        }
+        $apply=@{
+            CheckpointId=$CheckpointId;AllowAgentInterruption=$AllowAgentInterruption;Confirmation=$Confirmation;
+            RecoveryRoot=$RecoveryRoot;InstallDir=$InstallDir;HookStateRoot=$HookStateRoot;
+            ReadRunEntry=$ReadRunEntry;WriteRunEntry=$WriteRunEntry;GetAgentProcesses=$GetAgentProcesses;
+            GetAgentStatus=$GetAgentStatus;IsRunning=$IsRunning;StopAgent=$guardedStop;
+            StartAgent=$guardedStart;PreMutationGuard=$recheck
+        }
+        Invoke-NoNappRecoveryWithConsent @apply
+    } finally {
+        if($state.Lease -and $state.Lease.Owned){
+            Exit-NoNappRecoveryAgentLease -Lease $state.Lease
+        }
     }
-    Invoke-NoNappRecoveryWithConsent @apply
 }
