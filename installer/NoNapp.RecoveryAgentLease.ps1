@@ -7,6 +7,12 @@
 function Enter-NoNappRecoveryAgentLease {
     [CmdletBinding()]
     param([string]$MutexName='Local\NoNapp.Agent.SingleInstance.v1')
+    if(-not $script:NoNappRecoveryActiveAgentLeases){
+        $script:NoNappRecoveryActiveAgentLeases=@{}
+    }
+    if($script:NoNappRecoveryActiveAgentLeases.ContainsKey($MutexName)){
+        throw 'Production recovery BLOCKED: nested Agent singleton lease is not permitted.'
+    }
     $created=$false
     $handle=[System.Threading.Mutex]::new($true,$MutexName,[ref]$created)
     $owned=$created
@@ -18,10 +24,14 @@ function Enter-NoNappRecoveryAgentLease {
         if(-not $owned){
             throw 'Production recovery BLOCKED: Agent singleton mutex is busy; a running or starting Agent may exist.'
         }
+        $script:NoNappRecoveryActiveAgentLeases[$MutexName]=$true
         return [pscustomobject]@{Mutex=$handle;Owned=$true;Name=$MutexName}
     } catch {
         if($owned){$handle.ReleaseMutex()}
         $handle.Dispose()
+        if($script:NoNappRecoveryActiveAgentLeases){
+            [void]$script:NoNappRecoveryActiveAgentLeases.Remove($MutexName)
+        }
         throw
     }
 }
@@ -34,4 +44,7 @@ function Exit-NoNappRecoveryAgentLease {
     $Lease.Mutex.ReleaseMutex()
     $Lease.Owned=$false
     $Lease.Mutex.Dispose()
+    if($script:NoNappRecoveryActiveAgentLeases){
+        [void]$script:NoNappRecoveryActiveAgentLeases.Remove([string]$Lease.Name)
+    }
 }
