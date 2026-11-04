@@ -68,3 +68,21 @@ The prototype requests `PowerRequestSystemRequired` **only**, so it does not int
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+
+## Production recovery Apply (Issue #6 — experimental branch)
+
+The feature branch adds a separately opted-in production recovery action to the existing recovery command. This is NOT approved for use on a working machine until isolated tests and controlled operator acceptance are complete.
+
+- List and Preview remain read-only.
+- Apply needs an exact lowercase checkpoint ID, explicit -AllowAgentInterruption and case-sensitive -Confirmation matching RESTORE plus the ID.
+- The installed Agent must already be STOPPED. Production Apply refuses to interrupt an active Agent or working shell.
+- Managed PowerShell and Clink hooks must be disabled; unexpected profile markers and Clink script fragments block recovery.
+- Other supported command interpreter processes must be closed; unknown or uninspectable process state blocks recovery.
+- The engine creates a durable previous-version safety checkpoint, then rechecks both checkpoint integrity and readiness before copying files.
+- The restored binary hashes, login startup, process path and running state are verified. Incomplete rollback retains diagnostics and backups.
+- Public entrypoint uses fixed current-user installation and recovery paths. It does not edit the Windows power plan.
+
+The admission check is conservative, but is not an OS-level lock: it cannot guarantee that a new process does not start between checks. A production smoke test remains required before release.
+
+See https://github.com/p20arva/NoNapp/issues/6 .
