@@ -40,29 +40,14 @@ foreach($mode in @('Silent','Throw','Contended')){
    param([bool]$present,[string]$value)
    $script:runWrites++
    if($script:runWrites -eq 2){
-    # Second write is rollback. A distinct process must not be able
-    # to acquire the singleton while the rollback modifies state.
-    $j=Start-Job -ArgumentList $script:expectedMutexName -ScriptBlock {
-     param($name)
-     $h=[System.Threading.Mutex]::new($false,$name)
-     $owned=$false
-     try {
-      try {$owned=$h.WaitOne(0)}
-      catch [System.Threading.AbandonedMutexException] {$owned=$true}
-      return $owned
-     }finally {
-      if($owned){$h.ReleaseMutex()}
-      $h.Dispose()
-     }
+    # The independent-process mutex behavior is covered by
+    # Test-RecoveryAgentLease.ps1. Avoid launching a nested PowerShell
+    # job from this deeply nested transaction callback.
+    if(-not $script:NoNappRecoveryActiveAgentLeases -or
+       -not $script:NoNappRecoveryActiveAgentLeases.ContainsKey($script:expectedMutexName)){
+      throw 'Rollback modified startup without an active recovery lease.'
     }
-    try {
-     if(-not (Wait-Job $j -Timeout 20)){throw 'Rollback mutex probe timed out.'}
-     if($j.State -ne 'Completed'){throw 'Rollback mutex probe failed.'}
-     if([bool](Receive-Job $j -ErrorAction Stop)){
-      throw 'Rollback modified startup without exclusive mutex ownership.'
-     }
-     $script:rollbackWriteProtected=$true
-    }finally {Remove-Job $j -Force -ErrorAction SilentlyContinue}
+    $script:rollbackWriteProtected=$true
    }
    $script:runPresent=$present;$script:runValue=$value
   }
@@ -70,20 +55,12 @@ foreach($mode in @('Silent','Throw','Contended')){
    param($exe)
    if($script:failureMode -eq 'Throw'){throw 'Injected restore start exception'}
    if($script:failureMode -eq 'Contended'){
-    # A different PowerShell process grabs the mutex after its release
-    # for start and holds it until the parent signals completion.
-    $marker=Join-Path $root 'contender-ready'
-    $script:contenderJob=Start-Job -ArgumentList $script:expectedMutexName,$marker -ScriptBlock {
-     param($name,$marker)
-     $h=[System.Threading.Mutex]::new($true,$name)
-     try {
-      [IO.File]::WriteAllText($marker,'READY')
-      Start-Sleep -Seconds 25
-     }finally {$h.ReleaseMutex();$h.Dispose()}
-    }
+    # A separate process was started before entering the recovery engine.
+    # Trigger it here, after guardedStart releases the singleton mutex.
+    [IO.File]::WriteAllText((Join-Path $root 'signal-start'),'GO')
     $ready=$false
     for($n=0;$n -lt 100;$n++){
-     if([IO.File]::Exists($marker)){$ready=$true;break}
+     if([IO.File]::Exists((Join-Path $root 'contender-ready'))){$ready=$true;break}
      if($script:contenderJob.State -ne 'Running'){break}
      Start-Sleep -Milliseconds 100
     }
@@ -99,6 +76,32 @@ foreach($mode in @('Silent','Throw','Contended')){
    GetAgentStatus=$status;IsRunning=$isRunning;StopAgent=$stop;StartAgent=$start
    GetPotentialBusyProcesses={return @()};GetUnexpectedHookEvidence={return @()}
    AgentLeaseName=$mutexName;AllowAgentInterruption=$true;Confirmation=('RESTORE '+$id)
+  }
+  if($mode -eq 'Contended'){
+   # Launch the contender OUTSIDE transaction callbacks to avoid excessive
+   # PowerShell dynamic scope nesting in the Windows CI runtime.
+   $script:contenderJob=Start-Job -ArgumentList $mutexName,$root -ScriptBlock {
+    param($name,$base)
+    $signal=Join-Path $base 'signal-start'
+    $ready=Join-Path $base 'contender-ready'
+    $go=$false
+    for($n=0;$n -lt 300;$n++){
+     if([IO.File]::Exists($signal)){$go=$true;break}
+     Start-Sleep -Milliseconds 100
+    }
+    if(-not $go){throw 'Contender never received start signal.'}
+    $h=[System.Threading.Mutex]::new($false,$name)
+    $owned=$false
+    try {
+     $owned=$h.WaitOne(5000)
+     if(-not $owned){throw 'Contender failed to acquire released singleton.'}
+     [IO.File]::WriteAllText($ready,'READY')
+     Start-Sleep -Seconds 20
+    }finally {
+     if($owned){$h.ReleaseMutex()}
+     $h.Dispose()
+    }
+   }
   }
   $failed=$false;$errorText=''
   try {Invoke-NoNappProductionRecovery @args | Out-Null}
