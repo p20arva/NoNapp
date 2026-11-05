@@ -70,6 +70,9 @@ jobs:
       - name: Agent singleton mutex lease and external-process contention (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryAgentLease.ps1
+      - name: Recovery rollback mutex failure injection (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-ProductionRecoveryRollbackLease.ps1
       - name: Production recovery admission and consent (isolated)
         shell: pwsh
         run: .\tests\manual\Test-ProductionRecoveryApply.ps1
