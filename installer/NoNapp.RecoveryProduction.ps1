@@ -84,6 +84,27 @@ function Invoke-NoNappProductionRecovery {
         $recheck={ [void](Assert-NoNappProductionRecoveryReadiness @admission) }
         # The real Agent must acquire its singleton mutex to start. Release
         # immediately before the intentional start, never during file copy.
+        # A callback may return successfully without starting an Agent.
+        # The install transaction then detects STOPPED and enters rollback:
+        # it must never overwrite binaries before regaining exclusive ownership.
+        $ensureStoppedLease={
+            if([bool](& $IsRunning (Join-Path $InstallDir 'NoNapp.Cli.exe'))){
+                throw 'Production recovery BLOCKED: Agent is running before rollback file restoration.'
+            }
+            if(@(& $GetAgentProcesses).Count -ne 0){
+                throw 'Production recovery BLOCKED: Agent process remains before rollback file restoration.'
+            }
+            if(-not $state.Lease -or -not $state.Lease.Owned){
+                $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
+            }
+            if(-not $state.Lease.Owned){
+                throw 'Production recovery BLOCKED: singleton lease not held before rollback files.'
+            }
+            if([bool](& $IsRunning (Join-Path $InstallDir 'NoNapp.Cli.exe')) -or
+               @(& $GetAgentProcesses).Count -ne 0){
+                throw 'Production recovery BLOCKED: Agent started while acquiring rollback singleton lease.'
+            }
+        }
         $guardedStart={
             param([string]$exe)
             if($state.Lease -and $state.Lease.Owned){
@@ -93,29 +114,31 @@ function Invoke-NoNappProductionRecovery {
                 & $StartAgent $exe
             } catch {
                 $original=$_
-                if(-not [bool](& $IsRunning $exe)){
-                    # Failure happened before an Agent acquired the mutex.
-                    # Reacquire it for transactional rollback to old binaries.
-                    $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
+                # If startup threw or the process is still STOPPED, attempt
+                # to own the lock again; otherwise the guard fails closed.
+                try { & $ensureStoppedLease } catch {
+                    Write-Warning "Rollback mutex reacquisition deferred to the transaction guard: $($_.Exception.Message)"
                 }
                 throw $original
+            }
+            # A CLI may exit zero without actually starting the Agent.
+            # Close that gap BEFORE the transaction checks running state.
+            if(-not [bool](& $IsRunning $exe)){
+                & $ensureStoppedLease
             }
         }
         $guardedStop={
             param([string]$exe)
             & $StopAgent $exe
-            if([bool](& $IsRunning $exe)){
-                throw 'Recovery Agent did not stop; refusing to reacquire singleton mutex.'
-            }
-            # During rollback, stop and own the mutex BEFORE restoring files.
-            $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
+            & $ensureStoppedLease
         }
         $apply=@{
             CheckpointId=$CheckpointId;AllowAgentInterruption=$AllowAgentInterruption;Confirmation=$Confirmation;
             RecoveryRoot=$RecoveryRoot;InstallDir=$InstallDir;HookStateRoot=$HookStateRoot;
             ReadRunEntry=$ReadRunEntry;WriteRunEntry=$WriteRunEntry;GetAgentProcesses=$GetAgentProcesses;
             GetAgentStatus=$GetAgentStatus;IsRunning=$IsRunning;StopAgent=$guardedStop;
-            StartAgent=$guardedStart;PreMutationGuard=$recheck
+            StartAgent=$guardedStart;PreMutationGuard=$recheck;
+            BeforeRollbackFiles=$ensureStoppedLease
         }
         Invoke-NoNappRecoveryWithConsent @apply
     } finally {
