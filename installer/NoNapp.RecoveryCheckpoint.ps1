@@ -57,7 +57,8 @@ function Restore-NoNappRecoveryCheckpoint {
        [Parameter(Mandatory)][string]$RecoveryRoot,
        [Parameter(Mandatory)][scriptblock]$IsRunning,[Parameter(Mandatory)][scriptblock]$StopAgent,
        [Parameter(Mandatory)][scriptblock]$StartAgent,[Parameter(Mandatory)][scriptblock]$ReadRunEntry,
-       [Parameter(Mandatory)][scriptblock]$WriteRunEntry)
+       [Parameter(Mandatory)][scriptblock]$WriteRunEntry,
+       [scriptblock]$BeforeRollbackFiles)
  $meta=Test-NoNappRecoveryCheckpoint -Checkpoint $Checkpoint -InstallDir $InstallDir
  . (Join-Path $PSScriptRoot 'NoNapp.InstallTransaction.ps1')
  $temp=Join-Path $RecoveryRoot ('.restore-'+[guid]::NewGuid().ToString('N'))
@@ -68,6 +69,7 @@ function Restore-NoNappRecoveryCheckpoint {
    NewCli=(Join-Path $Checkpoint 'NoNapp.Cli.exe');BackupDir=$temp;
    IsRunning=$IsRunning;StopAgent=$StopAgent;StartAgent=$StartAgent;
    ReadRunEntry=$ReadRunEntry;WriteRunEntry=$WriteRunEntry;
+   BeforeRollbackFiles=$BeforeRollbackFiles;
    ConfigureRun=$true;NewRunValue=[string]$meta.RunValue;
    StartAfterInstall=[bool]$meta.AgentRunning
   }
