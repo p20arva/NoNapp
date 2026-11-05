@@ -81,6 +81,7 @@ The feature branch adds a separately opted-in production recovery action to the 
 - Other supported command interpreter processes must be closed; unknown or uninspectable process state blocks recovery.
 - The engine creates a durable previous-version safety checkpoint, then rechecks both checkpoint integrity and readiness before copying files.
 - During executable replacement, Recovery owns the existing per-logon-session NoNapp Agent singleton mutex, blocking other compatible Agent instances from starting. The lease is released before the deliberate restored-Agent start, including its failure/rollback paths. Separate-process tests cover contention, reentrant acquisition and release.
+- If the restored Agent fails to start (including a silent non-start), Recovery attempts to reacquire the singleton before rollback. The shared transaction invokes a fail-closed rollback-file guard before copying old binaries and restoring startup configuration; if the mutex is owned elsewhere, the transaction preserves backups and reports ROLLBACK INCOMPLETE. Fault-injection tests cover silent, throwing and mutex-contended startup.
 - The restored binary hashes, login startup, process path and running state are verified. Incomplete rollback retains diagnostics and backups.
 - Public entrypoint uses fixed current-user installation and recovery paths. It does not edit the Windows power plan.
 
