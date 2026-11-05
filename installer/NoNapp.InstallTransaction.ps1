@@ -115,7 +115,10 @@ function Invoke-NoNappInstallTransaction {
                 } catch {[void]$rollbackErrors.Add("Restore $($entry.Name): $($_.Exception.Message)")}
             }
         }
-        if ($runChanged) {
+        if ($runChanged -and -not $safeToRestore) {
+            [void]$rollbackErrors.Add('Startup rollback skipped: exclusive recovery file guard unavailable; original startup state retained in backups.')
+        }
+        if ($runChanged -and $safeToRestore) {
             try {& $WriteRunEntry ([bool]$runBefore.Exists) ([string]$runBefore.Value)}
             catch {[void]$rollbackErrors.Add("Restore login startup: $($_.Exception.Message)")}
         }
