@@ -17,6 +17,9 @@ function Invoke-NoNappInstallTransaction {
         [bool]$RunEntryPresent = $true,
         [bool]$StartAfterInstall = $true,
         [string]$NewRunValue,
+        # Optional fail-closed pre-rollback gate. Used by Production Recovery
+        # to prove singleton mutex ownership before copying previous binaries.
+        [scriptblock]$BeforeRollbackFiles,
         [ValidateSet('None','BeforeStop','AfterAgentCopy','AfterCliCopy','AfterRunEntry','AfterStart')]
         [string]$InjectFault='None'
     )
@@ -87,6 +90,13 @@ function Invoke-NoNappInstallTransaction {
         } catch {
             $safeToRestore=$false
             [void]$rollbackErrors.Add("Agent stop/check: $($_.Exception.Message)")
+        }
+        if ($safeToRestore -and $mutated -and $BeforeRollbackFiles) {
+            try { & $BeforeRollbackFiles }
+            catch {
+                $safeToRestore=$false
+                [void]$rollbackErrors.Add("Rollback file guard: $($_.Exception.Message). Binaries preserved for manual recovery.")
+            }
         }
         if ($safeToRestore -and $mutated) {
             foreach ($entry in @(
