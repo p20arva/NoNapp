@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param([switch]$SkipAutoStart, [switch]$ValidateOnly)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'NoNapp.LoginStartup.ps1')
 
 # Build both self-contained binaries BEFORE touching a running installation.
 # If deployment fails, restore the previous binaries, login entry and agent state.
@@ -22,7 +23,6 @@ $didMutate = $false
 $hadAgent = [IO.File]::Exists($agent)
 $hadCli = [IO.File]::Exists($cli)
 $hadInstallDirectory = [IO.Directory]::Exists($installDir)
-$oldRun = $null
 $hadRun = $false
 
 function Test-Running {
@@ -31,14 +31,6 @@ function Test-Running {
 function Invoke-Cli([string]$exe, [string]$command) {
     & $exe $command | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "NoNapp CLI $command failed: exit $LASTEXITCODE" }
-}
-function Restore-RunEntry {
-    if ($hadRun) {
-        New-Item -Path $runRegPath -Force | Out-Null
-        New-ItemProperty -Path $runRegPath -Name 'NoNapp' -PropertyType String -Value $oldRun -Force | Out-Null
-    } elseif (Test-Path -LiteralPath $runRegPath) {
-        Remove-ItemProperty -Path $runRegPath -Name 'NoNapp' -ErrorAction SilentlyContinue
-    }
 }
 function Restore-File([string]$name, [bool]$existed) {
     $dest = Join-Path $installDir $name
@@ -63,8 +55,10 @@ try {
         $existingRun = Get-ItemProperty -LiteralPath $runRegPath
         if ($existingRun.PSObject.Properties.Name -contains 'NoNapp') {
             $hadRun = $true
-            $oldRun = [string]$existingRun.NoNapp
         }
+    }
+    if (-not $hadAgent -and -not $hadCli -and $hadRun) {
+        throw 'A NoNapp startup entry already exists without an installed Agent or CLI. Installation blocked.'
     }
     if ($hadCli) {
         $status = (& $cli status | Out-String).Trim()
@@ -124,12 +118,7 @@ try {
     }
     $writeRun = {
         param([bool]$present,[string]$value)
-        if ($present) {
-            New-Item -Path $runRegPath -Force | Out-Null
-            New-ItemProperty -Path $runRegPath -Name 'NoNapp' -PropertyType String -Value $value -Force | Out-Null
-        } elseif (Test-Path -LiteralPath $runRegPath) {
-            Remove-ItemProperty -Path $runRegPath -Name 'NoNapp' -ErrorAction SilentlyContinue
-        }
+        Set-NoNappLoginStartup -Present $present -Value $value
     }
     $isRunning = {
         param([string]$cliPath)

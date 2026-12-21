@@ -49,7 +49,7 @@ The `-ClinkExe` example is installation-specific: use an **existing executable i
 - Real Windows reboot: installed Agent auto-starts and the PowerShell 7 hook continues working. An independent `pwsh.exe -NoProfile` measuring console confirmed `SYSTEM: None` before and after a command.
 - Real persistent hooks Enable → Disable → Enable: PowerShell and CMD runtime checks passed again after reactivation; existing Clink AutoRun remained unchanged during Disable.
 
-The [Recovery Apply](#production-recovery-apply) round trip passed on an installed Windows system. Full uninstall/reinstall validation and broader Windows compatibility remain release gates.
+The [Recovery Apply](#production-recovery-apply) round trip and the [uninstall/reinstall lifecycle](docs/AGENT-TESTING.md#uninstall-and-reinstall) passed on an installed Windows system. Broader Windows compatibility remains a release gate.
 
 ## Product roadmap
 

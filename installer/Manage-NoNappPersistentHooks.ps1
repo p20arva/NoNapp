@@ -14,14 +14,15 @@ $scriptsDir=Join-Path $stateRoot 'ClinkScripts'
 $clinkState=Join-Path $stateRoot 'PersistentClink.json'
 $cmdKey='HKCU:\Software\Microsoft\Command Processor'
 . (Join-Path $PSScriptRoot 'NoNapp.ClinkAutoRun.ps1')
+. (Join-Path $PSScriptRoot 'NoNapp.PersistentHookDisable.ps1')
 function Get-CmdAutoRun {
- $has=$false;$value=''
+ $value=$null;$kind=$null
  if(Test-Path -LiteralPath $cmdKey){
-  $item=Get-ItemProperty -LiteralPath $cmdKey
-  $has=$item.PSObject.Properties.Name -contains 'AutoRun'
-  if($has){$value=[string]$item.AutoRun}
+  $key=Get-Item -LiteralPath $cmdKey
+  $value=$key.GetValue('AutoRun',$null,'DoNotExpandEnvironmentNames')
+  if($null -ne $value){$kind=[string]$key.GetValueKind('AutoRun')}
  }
- return @{Exists=$has;Value=$value}
+ return @{Exists=($null -ne $value);Value=[string]$value;Kind=$kind}
 }
 function Invoke-Clink([string]$exe,[string[]]$arguments){
  & $exe @arguments | Out-Host
@@ -158,26 +159,33 @@ $state=Read-State
 if($state){
  $clink=[string]$state.ClinkExe
  if(-not [IO.File]::Exists($clink)){throw 'Managed Clink executable missing. Disable aborted.'}
- $now=Get-CmdAutoRun
- if([bool]$state.OwnAutoRun -and
-    (-not $now.Exists -or $now.Value -cne [string]$state.InstalledAutoRun)){
-  throw 'Managed CMD AutoRun changed; refusing to delete an unknown command.'
- }
- # Disable managed Lua and unregister only the dedicated NoNapp directory.
- & $clinkManager -Action Disable -ScriptsDirectory $scriptsDir
- Invoke-Clink $clink @('uninstallscripts',$scriptsDir)
- if([bool]$state.OwnAutoRun){
-  Invoke-Clink $clink @('autorun','uninstall')
-  $remaining=Get-CmdAutoRun
-  if($remaining.Exists -ne [bool]$state.OriginalAutoRunExists -or
-     ($remaining.Exists -and $remaining.Value -cne [string]$state.OriginalAutoRun)){
-   throw 'Clink was disabled, but CMD AutoRun differs from original state; journal retained.'
-  }
- }
- [IO.File]::Delete($clinkState)
+ if([string]$state.ScriptsDirectory -ine $scriptsDir){throw 'Persistent Clink journal targets a different scripts directory.'}
 }
-foreach($shell in @('PowerShell7','WindowsPowerShell')){
- & $psManager -Action Disable -Shell $shell
+$files=@(
+ & $clinkManager -Action PreviewDisable -ScriptsDirectory $scriptsDir
+ foreach($shell in @('PowerShell7','WindowsPowerShell')){
+  & $psManager -Action PreviewDisable -Shell $shell
+ }
+ if($state){ [pscustomobject]@{Path=$clinkState;Before=[IO.File]::ReadAllBytes($clinkState);After=$null} }
+)
+$readRegistered={
+ $paths=@(& $clink uninstallscripts --list)
+ if($LASTEXITCODE -ne 0){throw 'Could not read the registered Clink scripts paths.'}
+ return $scriptsDir -in $paths
 }
+$changeRegistered={
+ param([bool]$present)
+ if($present){Invoke-Clink $clink @('installscripts',$scriptsDir)}
+ else{Invoke-Clink $clink @('uninstallscripts',$scriptsDir)}
+}
+$restoreAutoRun={
+ param($entry)
+ if((Get-CmdAutoRun).Exists){throw 'CMD AutoRun appeared during rollback.'}
+ if(-not (Test-Path -LiteralPath $cmdKey)){New-Item -Path $cmdKey | Out-Null}
+ New-ItemProperty -LiteralPath $cmdKey -Name 'AutoRun' -PropertyType $entry.Kind -Value $entry.Value -ErrorAction Stop | Out-Null
+}
+Invoke-NoNappPersistentHookDisable -Files $files -ClinkState $state -ReadAutoRun { Get-CmdAutoRun } `
+ -ReadRegistration $readRegistered -ChangeRegistration $changeRegistered `
+ -RemoveAutoRun { Invoke-Clink $clink @('autorun','uninstall') } -RestoreAutoRun $restoreAutoRun
 Write-Host '[PASS] Managed PowerShell and Clink hooks disabled. Open fresh shells to verify.'
 Show-Status

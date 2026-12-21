@@ -321,14 +321,10 @@ try {
             Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue |
                 ForEach-Object {[pscustomobject]@{Path=$_.Path}}
         }
-        $clearSimulatedStartup={
-            $script:runExists=$false
-            $script:runValue=''
-        }
         $removeArgs=@{
             InstallDir=$isolated;HookStateRoot=(Join-Path $temp 'hooks');
-            StopAgent=$stopAgent;GetAgentProcesses=$getIsolatedProcesses;
-            RemoveRunEntry=$clearSimulatedStartup
+            StopAgent=$stopAgent;StartAgent=$startAgent;GetAgentProcesses=$getIsolatedProcesses;
+            ReadRunEntry=$readRun;WriteRunEntry=$writeRun
         }
         Invoke-NoNappUninstallTransaction @removeArgs
         if([IO.File]::Exists($tempAgent) -or [IO.File]::Exists($tempCli) -or
