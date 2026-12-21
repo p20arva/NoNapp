@@ -1,14 +1,71 @@
 name: Windows build and tests
+run-name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Fast CI (draft)' || 'Full CI' }} - ${{ github.event.pull_request.head.sha || github.sha }}
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  workflow_dispatch:
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  windows:
+  fast:
+    name: Fast CI
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Fast deterministic tests (builds prototype dependency)
+        run: dotnet run --project tests/NoNapp.Tests/NoNapp.Tests.csproj -c Release
+      - name: Parse manual PowerShell test scripts
+        shell: pwsh
+        run: |
+          $scripts = @(Get-ChildItem tests/manual -Filter '*.ps1' -File) + @(Get-ChildItem installer -Filter '*.ps1' -File) + @(Get-ChildItem integrations/shellhooks -Filter '*.ps1' -File)
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$($script.Name): $_" }
+              throw "PowerShell parsing failed: $($script.Name)"
+            }
+            Write-Host "PASS: $($script.Name)"
+          }
+      - name: Check Recovery read-only actions and consent refusals (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryProductionEntrypoint.ps1
+      - name: Record Fast CI scope
+        if: always()
+        shell: bash
+        env:
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_TESTED_SHA: ${{ github.sha }}
+          CI_ACTION: ${{ github.event.action || github.event_name }}
+        run: |
+          printf '%s\n' '## Fast CI' 'Head:' "$CI_HEAD_SHA" 'Base:' "$CI_BASE_SHA" 'Tested commit:' "$CI_TESTED_SHA" 'Event:' "$CI_ACTION" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Fast checks do not validate Full CI. Mark ready to run the complete suite.' >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Deferred (draft) - windows' || 'windows' }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -98,3 +155,14 @@ jobs:
           dotnet publish src/NoNapp.Agent/NoNapp.Agent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/agent
           dotnet publish src/NoNapp.Cli/NoNapp.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/cli
           if (!(Test-Path artifacts/agent/NoNapp.Agent.exe) -or !(Test-Path artifacts/cli/NoNapp.Cli.exe)) { throw "Missing published executables" }
+      - name: Record Full CI scope
+        if: always()
+        shell: bash
+        env:
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_TESTED_SHA: ${{ github.sha }}
+          CI_ACTION: ${{ github.event.action || github.event_name }}
+        run: |
+          printf '%s\n' '## Full CI' 'Head:' "$CI_HEAD_SHA" 'Base:' "$CI_BASE_SHA" 'Tested commit:' "$CI_TESTED_SHA" 'Event:' "$CI_ACTION" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Accept Full CI only when every expected job succeeds for this head and base.' >> "$GITHUB_STEP_SUMMARY"
