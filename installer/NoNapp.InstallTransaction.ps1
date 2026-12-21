@@ -17,6 +17,9 @@ function Invoke-NoNappInstallTransaction {
         [bool]$RunEntryPresent = $true,
         [bool]$StartAfterInstall = $true,
         [string]$NewRunValue,
+        # Optional fail-closed pre-rollback gate. Used by Production Recovery
+        # to prove singleton mutex ownership before copying previous binaries.
+        [scriptblock]$BeforeRollbackFiles,
         [ValidateSet('None','BeforeStop','AfterAgentCopy','AfterCliCopy','AfterRunEntry','AfterStart')]
         [string]$InjectFault='None'
     )
@@ -88,6 +91,13 @@ function Invoke-NoNappInstallTransaction {
             $safeToRestore=$false
             [void]$rollbackErrors.Add("Agent stop/check: $($_.Exception.Message)")
         }
+        if ($safeToRestore -and $mutated -and $BeforeRollbackFiles) {
+            try { & $BeforeRollbackFiles }
+            catch {
+                $safeToRestore=$false
+                [void]$rollbackErrors.Add("Rollback file guard: $($_.Exception.Message). Binaries preserved for manual recovery.")
+            }
+        }
         if ($safeToRestore -and $mutated) {
             foreach ($entry in @(
                 @{Name='NoNapp.Agent.exe';Exists=$oldAgent},
@@ -105,7 +115,10 @@ function Invoke-NoNappInstallTransaction {
                 } catch {[void]$rollbackErrors.Add("Restore $($entry.Name): $($_.Exception.Message)")}
             }
         }
-        if ($runChanged) {
+        if ($runChanged -and -not $safeToRestore) {
+            [void]$rollbackErrors.Add('Startup rollback skipped: exclusive recovery file guard unavailable; original startup state retained in backups.')
+        }
+        if ($runChanged -and $safeToRestore) {
             try {& $WriteRunEntry ([bool]$runBefore.Exists) ([string]$runBefore.Value)}
             catch {[void]$rollbackErrors.Add("Restore login startup: $($_.Exception.Message)")}
         }

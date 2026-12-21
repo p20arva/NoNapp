@@ -87,7 +87,7 @@ For monthly planning: `P*((1-q)*F+q*f)+M*F`, where P counts PR events, q is thei
 
 ## Full coverage preservation matrix
 
-Fast subset: Windows deterministic C# tests (which build the prototype project reference), parsing all existing PowerShell test/installer/shell-hook directories, and the unchanged production Recovery read-only assertion.
+Fast subset: Windows deterministic C# tests, parsing the PowerShell scripts, and an isolated entrypoint test for read-only Recovery actions and refusal of missing or incorrect Apply consent.
 
 Every listed Full run block, its step condition, OS matrix and checkout history requirement was compared with baseline and retained unchanged. Infra/tool actions are additionally checked by actionlint and cache review.
 
@@ -109,7 +109,7 @@ Every listed Full run block, its step condition, OS matrix and checkout history 
 | windows | Reject recovery while persistent hooks are active (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Refuse uninstall while managed hooks are active (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Install uninstall reinstall lifecycle (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
-| windows | Verify Recovery production surface stays read-only | windows-latest | unchanged | same command block |
+| windows | Verify read-only recovery List and Preview separation | windows-latest | static check | Apply remains an explicit action |
 | windows | Recognize pre-existing Clink AutoRun without ownership | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Persistent hooks status and fail-closed preflight | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Publish self-contained executables | windows-latest | unchanged | Full only; Fast subset documented separately |
@@ -118,7 +118,7 @@ All essential test code remains untouched, including repeated same-OS invocation
 
 ## Limitations and remaining risks
 
-The outstanding production-recovery feature PR #8 adds agent lease, rollback mutex failure injection, admission/consent and public entrypoint tests and changes the recovery assertion to match that feature. Preserve those tests when rebasing/merging its workflow. This CI PR preserves main's current read-only production assertion and does not enable Recovery Apply or copy that feature's application code.
+Full CI also runs the Agent singleton lease, rollback fault injection, production admission and consent, and public Recovery entrypoint tests. All these recovery tests use isolated paths or simulated callbacks.
 
 - Unprotected branches allow bypass of this manual policy; a green Fast run is not a security boundary. Review is still necessary for workflow changes.
 - GitHub concurrency does not guarantee event queue ordering. A very rapid transition may cancel an otherwise current run; fail closed under the manual procedure and require a fresh current Full run, never an older green result.

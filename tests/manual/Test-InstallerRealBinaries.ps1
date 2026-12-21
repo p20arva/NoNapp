@@ -3,9 +3,13 @@
 param(
     [switch]$AllowAgentInterruption,
     [switch]$TestCheckpointRecovery,
-    [switch]$TestIsolatedUninstall
+    [switch]$TestIsolatedUninstall,
+    [switch]$TestProductionRecoveryApply
 )
 $ErrorActionPreference = 'Stop'
+if ($TestProductionRecoveryApply -and -not $TestCheckpointRecovery) {
+    throw '-TestProductionRecoveryApply requires -TestCheckpointRecovery.'
+}
 # Explicit opt-in: this live exercise must temporarily stop any installed
 # NoNapp Agent. Neither installed files nor HKCU startup entries are edited.
 if (-not $AllowAgentInterruption) {
@@ -15,6 +19,9 @@ $repo=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $repo 'installer/NoNapp.InstallTransaction.ps1')
 . (Join-Path $repo 'installer/NoNapp.RecoveryCheckpoint.ps1')
 . (Join-Path $repo 'installer/NoNapp.RecoveryIntegration.ps1')
+if ($TestProductionRecoveryApply) {
+    . (Join-Path $repo 'installer/NoNapp.RecoveryProduction.ps1')
+}
 $installedDir=Join-Path $env:LOCALAPPDATA 'Programs/NoNapp'
 $installedCli=Join-Path $installedDir 'NoNapp.Cli.exe'
 $installedAgent=Join-Path $installedDir 'NoNapp.Agent.exe'
@@ -222,17 +229,25 @@ try {
             StopAgent=$stopAgent
             StartAgent=$startAgent
         }
+        if($TestProductionRecoveryApply){
+            # Apply production admission to the isolated REAL executable pair.
+            # The callbacks observe only the disposable install; no real
+            # PowerShell/Clink profiles or HKCU Run values are changed.
+            $recoveryArgs.GetPotentialBusyProcesses={return @()}
+            $recoveryArgs.GetUnexpectedHookEvidence={return @()}
+        }
+        $recoveryCommand=if($TestProductionRecoveryApply){'Invoke-NoNappProductionRecovery'}else{'Invoke-NoNappRecoveryWithConsent'}
         $beforeRefusalAgentHash=(Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash
         $beforeRefusalCliHash=(Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash
         $beforeRefusalCheckpointCount=@(Get-ChildItem -LiteralPath $recoveryRoot -Directory -Filter 'checkpoint-*').Count
         $blocked=$false
         try {
-            Invoke-NoNappRecoveryWithConsent @recoveryArgs -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId) | Out-Null
+            & $recoveryCommand @recoveryArgs -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId) | Out-Null
         } catch {$blocked=$true}
         if(-not $blocked){throw 'Consent gate accepted missing Agent interruption permission.'}
         $blocked=$false
         try {
-            Invoke-NoNappRecoveryWithConsent @recoveryArgs -AllowAgentInterruption -Confirmation 'INVALID' | Out-Null
+            & $recoveryCommand @recoveryArgs -AllowAgentInterruption -Confirmation 'INVALID' | Out-Null
         } catch {$blocked=$true}
         if(-not $blocked){throw 'Consent gate accepted wrong checkpoint confirmation.'}
         if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $beforeRefusalAgentHash -or
@@ -241,7 +256,31 @@ try {
             throw 'Refused recovery changed isolated binaries or checkpoint inventory.'
         }
         Write-Host '[PASS] Real-binary consent refusal: temporary version and checkpoints unchanged.'
-        $consentResult=Invoke-NoNappRecoveryWithConsent @recoveryArgs -AllowAgentInterruption -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId)
+        if($TestProductionRecoveryApply){
+            # A RUNNING isolated Agent must be refused without creating a
+            # current-version safety checkpoint or changing any binaries.
+            $blocked=$false
+            $reason=''
+            try {
+                Invoke-NoNappProductionRecovery @recoveryArgs -AllowAgentInterruption -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId) | Out-Null
+            } catch { $blocked=$true; $reason=$_.Exception.Message }
+            if(-not $blocked -or $reason -notmatch 'stop the installed Agent'){
+                throw "Production recovery failed to reject a RUNNING temporary Agent: $reason"
+            }
+            if(@(Get-ChildItem -LiteralPath $recoveryRoot -Directory -Filter 'checkpoint-*').Count -ne $beforeRefusalCheckpointCount -or
+               (Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $beforeRefusalAgentHash -or
+               (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $beforeRefusalCliHash){
+                throw 'Running-Agent admission unexpectedly mutated temporary state.'
+            }
+            Write-Host '[PASS] Production recovery rejected RUNNING real Agent before checkpoint or mutation.'
+            & $stopAgent $tempCli
+            if(@(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue).Count -ne 0 -or
+               (& $isRunning $tempCli)){
+                throw 'Temporary real Agent did not fully STOP before production recovery.'
+            }
+            Write-Host '[PASS] Temporary real Agent STOPPED before production Apply.'
+        }
+        $consentResult= & $recoveryCommand @recoveryArgs -AllowAgentInterruption -Confirmation ('RESTORE '+$recoveryArgs.CheckpointId)
         if(-not $consentResult.PreviousVersionSafetyCheckpoint -or
            -not [IO.Directory]::Exists($consentResult.PreviousVersionSafetyCheckpoint)){
             throw 'Consent-gated real-binary recovery did not retain a safety checkpoint.'
@@ -251,6 +290,9 @@ try {
             throw 'Recovery safety checkpoint does not match intermediate real-binary version.'
         }
         Write-Host '[PASS] Real-binary consent-gated recovery retained previous-version safety checkpoint.'
+        if($TestProductionRecoveryApply -and $safety.AgentRunning){
+            throw 'Production recovery safety checkpoint must record temporary Agent STOPPED.'
+        }
         Assert-IsolatedAgent
         if((Get-FileHash -LiteralPath $tempAgent -Algorithm SHA256).Hash -ne $featureAgentHash -or
            (Get-FileHash -LiteralPath $tempCli -Algorithm SHA256).Hash -ne $featureCliHash){
@@ -263,6 +305,9 @@ try {
             throw 'Durable checkpoint disappeared after successful recovery.'
         }
         Write-Host '[PASS] Real checkpoint restored the original feature binaries and running/startup state.'
+        if($TestProductionRecoveryApply){
+            Write-Host '[PASS] Production admission + Apply: real temporary executables restored, Agent RUNNING, safety checkpoint retained.'
+        }
     }
     if($TestIsolatedUninstall){
         # Run the production-shared transaction on REAL published executables

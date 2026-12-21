@@ -42,12 +42,9 @@ jobs:
             }
             Write-Host "PASS: $($script.Name)"
           }
-      - name: Verify Recovery production surface stays read-only
+      - name: Check Recovery read-only actions and consent refusals (isolated)
         shell: pwsh
-        run: |
-          $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
-          if ($commandScript.Contains('Invoke-NoNappRecoveryWithConsent') -or $commandScript.Contains("'Apply'")) { throw 'Production Recovery command unexpectedly exposes apply behavior' }
-          Write-Host 'PASS: user-facing Recovery remains list/preview only'
+        run: .\tests\manual\Test-RecoveryProductionEntrypoint.ps1
       - name: Record Fast CI scope
         if: always()
         shell: bash
@@ -127,12 +124,25 @@ jobs:
       - name: Install uninstall reinstall lifecycle (isolated)
         shell: pwsh
         run: .\tests\manual\Test-InstallerUninstallLifecycle.ps1
-      - name: Verify Recovery production surface stays read-only
+      - name: Agent singleton mutex lease and external-process contention (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryAgentLease.ps1
+      - name: Recovery rollback mutex failure injection (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-ProductionRecoveryRollbackLease.ps1
+      - name: Production recovery admission and consent (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-ProductionRecoveryApply.ps1
+      - name: Test public recovery List/Preview and consent refusals (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-RecoveryProductionEntrypoint.ps1
+      - name: Verify read-only recovery List and Preview separation
         shell: pwsh
         run: |
-          $commandScript = Get-Content installer/Recovery-NoNapp.ps1 -Raw
-          if ($commandScript.Contains('Invoke-NoNappRecoveryWithConsent') -or $commandScript.Contains("'Apply'")) { throw 'Production Recovery command unexpectedly exposes apply behavior' }
-          Write-Host 'PASS: user-facing Recovery remains list/preview only'
+          $source = Get-Content installer/Recovery-NoNapp.ps1 -Raw
+          if ($source -notmatch "'List','Preview','Apply'") { throw 'Recovery actions missing' }
+          if (-not $source.Contains('if($Action -eq ''Preview'')')) { throw 'Preview branch missing' }
+          Write-Host 'PASS: production Apply is explicit; List and Preview use distinct read-only paths'
       - name: Recognize pre-existing Clink AutoRun without ownership
         shell: pwsh
         run: .\tests\manual\Test-ClinkAutoRunRecognition.ps1

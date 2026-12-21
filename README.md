@@ -49,7 +49,7 @@ The `-ClinkExe` example is installation-specific: use an **existing executable i
 - Real Windows reboot: installed Agent auto-starts and the PowerShell 7 hook continues working. An independent `pwsh.exe -NoProfile` measuring console confirmed `SYSTEM: None` before and after a command.
 - Real persistent hooks Enable → Disable → Enable: PowerShell and CMD runtime checks passed again after reactivation; existing Clink AutoRun remained unchanged during Disable.
 
-Production recovery restore, all uninstall/upgrade edge cases, and broad cross-device compatibility remain **release gates**, not claims of completion. Recovery currently supports read-only List and Preview. [Recovery Apply](https://github.com/p20arva/NoNapp/pull/8) is under development.
+The [Recovery Apply](#production-recovery-apply) round trip passed on an installed Windows system. Full uninstall/reinstall validation and broader Windows compatibility remain release gates.
 
 ## Product roadmap
 
@@ -70,3 +70,22 @@ The [NoNapp Free Distribution License 1.0](LICENSE) permits use, modification, a
 Paid redistribution or inclusion in a paid product or service requires a separate written commercial license. [Contact the maintainer through GitHub Issues](https://github.com/p20arva/NoNapp/issues) to discuss terms and pricing.
 
 Earlier versions distributed under MIT retain their MIT permissions.
+
+## Production recovery Apply
+
+`installer/Recovery-NoNapp.ps1` provides read-only `List` and `Preview` actions and an explicitly authorized `Apply` action. Finish protected work, make an independent backup, and preview the selected checkpoint before starting recovery.
+
+- List and Preview remain read-only.
+- Apply needs an exact lowercase checkpoint ID, explicit -AllowAgentInterruption and case-sensitive -Confirmation matching RESTORE plus the ID.
+- The installed Agent must already be STOPPED. Production Apply refuses to interrupt an active Agent or working shell.
+- Managed PowerShell and Clink hooks must be disabled; unexpected profile markers and Clink script fragments block recovery.
+- Other supported command interpreter processes must be closed; unknown or uninspectable process state blocks recovery.
+- The engine creates a durable previous-version safety checkpoint, then rechecks both checkpoint integrity and readiness before copying files.
+- During executable replacement, Recovery owns the existing per-logon-session NoNapp Agent singleton mutex, blocking other compatible Agent instances from starting. The lease is released before the deliberate restored-Agent start, including its failure/rollback paths. Separate-process tests cover contention, reentrant acquisition and release.
+- If startup fails, Recovery attempts to reacquire the singleton before restoring the previous files and startup entry. If the mutex is owned elsewhere, the transaction preserves backups and reports `ROLLBACK INCOMPLETE`. Fault-injection tests cover silent failure, a thrown error, an error after startup, and mutex contention.
+- The restored binary hashes, login startup, process path and running state are verified. Incomplete rollback retains diagnostics and backups.
+- Public entrypoint uses fixed current-user installation and recovery paths. It does not edit the Windows power plan.
+
+The mutex coordinates compatible NoNapp Agent instances during file replacement. Keep other interpreters closed until recovery finishes. The Agent takes ownership of the mutex when it starts.
+
+On 2026-12-21, a controlled smoke test restored an older checkpoint on the installed Windows system and then restored the original version. Both operations verified the Agent and CLI hashes, the login startup registry value, and the running Agent's executable path. The original profiles, Clink hooks, and CMD AutoRun were verified after hook reactivation. Both operations retained safety checkpoints. See [Issue #6](https://github.com/p20arva/NoNapp/issues/6).
