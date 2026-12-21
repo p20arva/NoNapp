@@ -124,6 +124,12 @@ jobs:
       - name: Install uninstall reinstall lifecycle (isolated)
         shell: pwsh
         run: .\tests\manual\Test-InstallerUninstallLifecycle.ps1
+      - name: Persistent hook disable fault injection (isolated)
+        shell: pwsh
+        run: .\tests\manual\Test-PersistentHookDisableRollback.ps1
+      - name: Startup entry isolation in a disposable registry key
+        shell: pwsh
+        run: .\tests\manual\Test-LoginStartupIsolation.ps1
       - name: Agent singleton mutex lease and external-process contention (isolated)
         shell: pwsh
         run: .\tests\manual\Test-RecoveryAgentLease.ps1
@@ -155,6 +161,11 @@ jobs:
           dotnet publish src/NoNapp.Agent/NoNapp.Agent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/agent
           dotnet publish src/NoNapp.Cli/NoNapp.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/cli
           if (!(Test-Path artifacts/agent/NoNapp.Agent.exe) -or !(Test-Path artifacts/cli/NoNapp.Cli.exe)) { throw "Missing published executables" }
+      - name: Real executable install and uninstall in disposable paths
+        shell: pwsh
+        run: |
+          if (Get-Process -Name NoNapp.Agent -ErrorAction SilentlyContinue) { throw 'CI must start without a running NoNapp Agent.' }
+          .\tests\manual\Test-InstallerRealBinaries.ps1 -AllowAgentInterruption -TestIsolatedUninstall
       - name: Record Full CI scope
         if: always()
         shell: bash

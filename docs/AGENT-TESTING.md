@@ -41,12 +41,18 @@ Optional `-SkipAutoStart` avoids adding login startup. The installer publishes s
 5. Log out and back in only if autostart was explicitly installed; verify `status`.
 6. Repeat with a `.lnk` pointing to `test-long.bat`, then with overlapping scripts.
 
-## Uninstall
+## Uninstall and reinstall
 
-```powershell
-.\installer\Uninstall-NoNapp.ps1
-```
+1. Finish protected work and close other PowerShell and CMD windows. Run the installed CLI's `doctor` and the hook manager's `Status` action. Record the paths, running state and login startup setting.
+2. Save an independent copy of the Agent and CLI, their SHA-256 hashes, the `NoNapp` value under `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run`, and any managed PowerShell profiles, Clink registration, and hook journals. Keep existing recovery checkpoints and profile backups.
+3. If persistent hooks are enabled, run `installer/Manage-NoNappPersistentHooks.ps1 -Action Disable`. Verify that the NoNapp hook entries are gone and that third-party CMD AutoRun is intact.
+4. Stop the installed Agent with its CLI. Run `installer/Uninstall-NoNapp.ps1` and verify that the Agent process, managed executables, and `NoNapp` Run value are gone. Logs, recovery checkpoints, profile backups and unrelated files stay available.
+5. Run `installer/Install-NoNapp.ps1`. Use `-SkipAutoStart` if the original installation had login startup disabled. Verify `doctor`, then re-enable persistent hooks only if they were enabled before. Test in newly opened shells. To verify login startup, sign in again and check that the Agent is running before invoking `start`.
 
-After removal, verify `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run` no longer has `NoNapp`. Do **not** delete unrelated Run values. Existing Windows power plan is unchanged.
+If uninstall reports `Rollback completed`, verify the original executable hashes and the prior startup and running state before retrying. If hook disable reports the same result, check the profile bytes, Clink scripts registration and CMD AutoRun. If either reports `ROLLBACK INCOMPLETE`, retain the independent backup and any `.uninstall-*` staging directory. Resolve the file lock or permissions error and stop the verified installed Agent before restoring missing executables from the backup. Restore only the recorded `NoNapp` Run value and only the NoNapp-managed hook configuration. Verify the hashes, startup and `doctor` before retrying. Keep `%LOCALAPPDATA%\NoNapp\agent-errors.log` local if it contains machine information.
 
-If the agent fails, check `%LOCALAPPDATA%\NoNapp\agent-errors.log` but do not upload logs containing sensitive machine information.
+### Issue #7 validation
+
+On 2026-12-21, a controlled live test verified removal, clean reinstall and preservation of recovery data. Elevated `powercfg /requests` confirmed acquire/release of the SYSTEM request in PowerShell 7, Windows PowerShell 5.1 and CMD/Clink. After reboot, Explorer launched the reinstalled Agent from the configured Run value.
+
+The isolated CI tests cover active or orphaned hook markers, mismatched and duplicate Agent processes, missing executables, foreign startup commands, stop failures, locked binaries, failed startup writes, interrupted Clink disable and clean reinstall rollback. They verify the original state after faults and repeat successful removals to check idempotence. The hosted Windows runner also exercises install, upgrade, fault rollback and uninstall with real self-contained executables in disposable paths.

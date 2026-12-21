@@ -25,6 +25,19 @@ public static class NoNappPathCanonicalization {
     return [IO.Path]::GetFullPath($buffer.ToString())
 }
 
+function Test-NoNappInstalledRunValue([string]$Value, [string]$AgentPath) {
+    $candidate=$Value
+    if($Value.Length -ge 2 -and $Value[0] -eq '"' -and $Value[$Value.Length-1] -eq '"'){
+        $candidate=$Value.Substring(1,$Value.Length-2)
+    }
+    try {
+        if(-not [IO.Path]::IsPathRooted($candidate) -or [IO.Path]::GetPathRoot($candidate).Length -lt 3 -or $candidate.Contains('"')) {return $false}
+        $actual=Resolve-NoNappCanonicalPath $candidate
+        $expected=Resolve-NoNappCanonicalPath $AgentPath
+        return [string]::Equals($actual,$expected,[StringComparison]::OrdinalIgnoreCase)
+    } catch {return $false}
+}
+
 function Test-NoNappUpgradeReadiness {
     [CmdletBinding()]
     param(
@@ -88,22 +101,7 @@ function Test-NoNappUpgradeReadiness {
         $run=& $ReadRunEntry
         if($null -eq $run -or $null -eq $run.Exists){throw 'Could not read Run entry state.'}
         if([bool]$run.Exists){
-            $value=[string]$run.Value
-            $candidate=$value
-            if($value.Length -ge 2 -and $value[0] -eq '"' -and $value[$value.Length-1] -eq '"'){
-                $candidate=$value.Substring(1,$value.Length-2)
-            }
-            $valid=$false
-            try {
-                if($candidate.Contains('"')) {throw 'Embedded quotes or arguments are not allowed.'}
-                $actualExecutable=Resolve-NoNappCanonicalPath $candidate
-                $expectedExecutable=Resolve-NoNappCanonicalPath $agent
-                $valid=[string]::Equals($actualExecutable,$expectedExecutable,[StringComparison]::OrdinalIgnoreCase)
-            } catch {
-                # An inaccessible/ambiguous startup executable must remain blocked.
-                $valid=$false
-            }
-            if($valid){$result.Startup='CONFIGURED'}
+            if(Test-NoNappInstalledRunValue -Value ([string]$run.Value) -AgentPath $agent){$result.Startup='CONFIGURED'}
             else{
                 $result.Startup='CUSTOM'
                 [void]$reasons.Add('HKCU Run NoNapp value is customized, invalid, or targets a different executable.')

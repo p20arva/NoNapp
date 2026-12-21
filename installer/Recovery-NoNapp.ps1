@@ -32,6 +32,7 @@ if($Action -eq 'Preview'){
 # Production Apply: never accept alternate installation/recovery paths.
 # It is intentionally stricter than the internal disposable-test engine.
 . (Join-Path $PSScriptRoot 'NoNapp.RecoveryProduction.ps1')
+. (Join-Path $PSScriptRoot 'NoNapp.LoginStartup.ps1')
 $cli=Join-Path $install 'NoNapp.Cli.exe'
 $readRun={
  $exists=$false;$value=''
@@ -44,12 +45,7 @@ $readRun={
 }
 $writeRun={
  param([bool]$present,[string]$value)
- if($present){
-  New-Item -Path $runKey -Force|Out-Null
-  New-ItemProperty -Path $runKey -Name 'NoNapp' -PropertyType String -Value $value -Force|Out-Null
- }elseif(Test-Path -LiteralPath $runKey){
-  Remove-ItemProperty -LiteralPath $runKey -Name 'NoNapp' -ErrorAction Stop
- }
+ Set-NoNappLoginStartup -Present $present -Value $value
 }
 $processes={
  Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue |

@@ -108,11 +108,14 @@ Every listed Full run block, its step condition, OS matrix and checkout history 
 | windows | Consent-gated recovery integration (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Reject recovery while persistent hooks are active (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Refuse uninstall while managed hooks are active (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
-| windows | Install uninstall reinstall lifecycle (isolated) | windows-latest | unchanged | Full only; Fast subset documented separately |
+| windows | Install uninstall reinstall lifecycle (isolated) | windows-latest | expanded | Stop, file lock and startup failures with rollback checks |
+| windows | Persistent hook disable fault injection (isolated) | windows-latest | new | Clink, AutoRun and managed file rollback |
+| windows | Startup entry isolation in a disposable registry key | windows-latest | new | Preserves unrelated values and subkeys |
 | windows | Verify read-only recovery List and Preview separation | windows-latest | static check | Apply remains an explicit action |
 | windows | Recognize pre-existing Clink AutoRun without ownership | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Persistent hooks status and fail-closed preflight | windows-latest | unchanged | Full only; Fast subset documented separately |
 | windows | Publish self-contained executables | windows-latest | unchanged | Full only; Fast subset documented separately |
+| windows | Real executable install and uninstall in disposable paths | windows-latest | new | No installed Agent on the runner; simulated login startup |
 
 All essential test code remains untouched, including repeated same-OS invocations. Full retains the entire baseline command set; Fast does not claim to replace it.
 

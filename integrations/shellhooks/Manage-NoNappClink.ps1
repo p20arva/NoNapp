@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
- [ValidateSet('Status','Enable','Disable')][string]$Action='Status',
+ [ValidateSet('Status','Enable','Disable','PreviewDisable')][string]$Action='Status',
  [Parameter(Mandatory)][string]$ScriptsDirectory,
  [string]$CliPath,
  [string]$StateRoot
@@ -57,11 +57,16 @@ if($Action -eq 'Enable'){
 }
 if(-not $state){
  if([IO.File]::Exists($target)){throw 'Unmanaged target exists; refusing deletion.'}
- Write-Host 'NoNapp Clink: already disabled.';return
+ if($Action -eq 'Disable'){Write-Host 'NoNapp Clink: already disabled.'};return
 }
 if($state.Target -ne $target){throw 'Journal points to a different scripts folder.'}
 if(-not [IO.File]::Exists($target)){throw 'Managed script missing; journal retained.'}
 if((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $state.Hash){throw 'Managed Lua changed; refusing deletion.'}
+if($Action -eq 'PreviewDisable'){
+ [pscustomobject]@{Path=$target;Before=[IO.File]::ReadAllBytes($target);After=$null}
+ [pscustomobject]@{Path=$journal;Before=[IO.File]::ReadAllBytes($journal);After=$null}
+ return
+}
 [IO.File]::Delete($target)
 [IO.File]::Delete($journal)
 Write-Host 'NoNapp Clink: DISABLED; only managed Lua removed.'

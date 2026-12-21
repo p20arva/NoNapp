@@ -1,13 +1,14 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Status','Enable','Disable')][string]$Action = 'Status',
+    [ValidateSet('Status','Enable','Disable','PreviewDisable')][string]$Action = 'Status',
     [Parameter(Mandatory)][ValidateSet('PowerShell7','WindowsPowerShell')][string]$Shell,
     [string]$ProfilePath,
     [string]$CliPath,
     [string]$StateRoot
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'NoNapp.HookFile.ps1')
 
 # Opt-in, current-user ConsoleHost only. No system profiles or registry edits.
 if (-not $ProfilePath) {
@@ -63,32 +64,6 @@ function To-Bytes($profile,[string]$text) {
     [Array]::Copy($value,0,$bytes,$profile.Bom.Length,$value.Length)
     return ,$bytes
 }
-function Safe-Write([string]$path,[byte[]]$bytes) {
-    $parent=[IO.Path]::GetDirectoryName($path)
-    if (-not [IO.Directory]::Exists($parent)) { [void][IO.Directory]::CreateDirectory($parent) }
-    $token=[guid]::NewGuid().ToString('N')
-    $tmp=Join-Path $parent ('.nonapp-' + $token + '.tmp')
-    $replacedBackup=Join-Path $parent ('.nonapp-' + $token + '.replaced.bak')
-    $completed=$false
-    try {
-        [IO.File]::WriteAllBytes($tmp,$bytes)
-        if ([IO.File]::Exists($path)) {
-            # File.Replace requires a nonempty backup path in some runtimes.
-            # Use a sibling file on the same volume so replacement is atomic.
-            [IO.File]::Replace($tmp,$path,$replacedBackup)
-        }
-        else { [IO.File]::Move($tmp,$path) }
-        $completed=$true
-    }
-    finally {
-        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
-        # Keep a replacement backup if the operation failed: it may be useful
-        # for manual recovery. On success the separate journal backup remains.
-        if ($completed -and [IO.File]::Exists($replacedBackup)) {
-            [IO.File]::Delete($replacedBackup)
-        }
-    }
-}
 function Quote-PS([string]$value) { return "'" + $value.Replace("'","''") + "'" }
 
 $profile = Read-Profile $ProfilePath
@@ -139,14 +114,14 @@ if ($Action -eq 'Enable') {
         [IO.File]::Copy($ProfilePath,$backupFile)
     }
     $journal = [ordered]@{ ProfilePath=$ProfilePath; Shell=$Shell; OriginalExisted=[IO.File]::Exists($ProfilePath); Snippet=$snippet; BackupPath=$backupFile } | ConvertTo-Json
-    Safe-Write $stateFile ([Text.Encoding]::UTF8.GetBytes($journal))
-    Safe-Write $ProfilePath (To-Bytes $profile ($profile.Text + $snippet))
+    Set-NoNappHookFile $stateFile ([Text.Encoding]::UTF8.GetBytes($journal))
+    Set-NoNappHookFile $ProfilePath (To-Bytes $profile ($profile.Text + $snippet))
     Write-Host "[$Shell] ENABLED for new ConsoleHost sessions. Backup: $backupFile"
     return
 }
 if (-not $hasState) {
     if ($marker) { throw 'Untracked NoNapp marker; refusing to remove user content.' }
-    Write-Host "[$Shell] Already disabled."
+    if ($Action -eq 'Disable') { Write-Host "[$Shell] Already disabled." }
     return
 }
 if ($state.ProfilePath -ne $ProfilePath -or $state.Shell -ne $Shell) { throw 'Journal target differs. Refusing to edit.' }
@@ -157,7 +132,13 @@ if ($index -lt 0 -or $profile.Text.LastIndexOf($snippet,[StringComparison]::Ordi
     throw 'Managed block was modified/duplicated. Personal content and backup preserved; manual review needed.'
 }
 $restored = $profile.Text.Remove($index,$snippet.Length)
-if (-not $state.OriginalExisted -and $restored.Length -eq 0) { [IO.File]::Delete($ProfilePath) }
-else { Safe-Write $ProfilePath (To-Bytes $profile $restored) }
+[byte[]]$disabledProfile=$null
+if ($state.OriginalExisted -or $restored.Length -ne 0) { $disabledProfile=To-Bytes $profile $restored }
+if ($Action -eq 'PreviewDisable') {
+    [pscustomobject]@{Path=$ProfilePath;Before=(To-Bytes $profile $profile.Text);After=$disabledProfile}
+    [pscustomobject]@{Path=$stateFile;Before=[IO.File]::ReadAllBytes($stateFile);After=$null}
+    return
+}
+Set-NoNappHookFile $ProfilePath $disabledProfile
 [IO.File]::Delete($stateFile)
 Write-Host "[$Shell] DISABLED; only the managed block was removed. Restart the shell."

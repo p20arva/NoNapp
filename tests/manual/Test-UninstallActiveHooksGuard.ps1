@@ -7,6 +7,9 @@ $root=Join-Path $env:TEMP ('NoNapp-UninstallGuard-'+[guid]::NewGuid().ToString('
 $hooks=Join-Path $root 'hooks'
 $profile=Join-Path $hooks 'profile-isolated.json'
 $clink=Join-Path $hooks 'Clink/clink-managed.json'
+$persistent=Join-Path $hooks 'PersistentClink.json'
+$lua=Join-Path $hooks 'ClinkScripts/nonapp-managed.lua'
+$untrackedProfile=Join-Path $root 'Microsoft.PowerShell_profile.ps1'
 $dummyAgent=Join-Path $root 'NoNapp.Agent.exe'
 $dummyCli=Join-Path $root 'NoNapp.Cli.exe'
 try {
@@ -33,14 +36,20 @@ try {
  [IO.File]::WriteAllText((Join-Path $hooks 'unmanaged.txt'),'PRESERVE ME')
  Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
  Write-Host '[PASS] Uninstaller preflight allows absent hooks and ignores unrelated files.'
- foreach($scenario in @('PowerShell','Clink','Both')) {
+ foreach($scenario in @('PowerShell','Clink','Both','PersistentClink','ManagedLua','UntrackedProfile')) {
   if($scenario -in @('PowerShell','Both')) { [IO.File]::WriteAllText($profile,'{}') }
   if($scenario -in @('Clink','Both')) {
    [void][IO.Directory]::CreateDirectory((Split-Path $clink -Parent))
    [IO.File]::WriteAllText($clink,'{}')
   }
+  if($scenario -eq 'PersistentClink'){[IO.File]::WriteAllText($persistent,'{}')}
+  if($scenario -eq 'ManagedLua'){
+   [void][IO.Directory]::CreateDirectory((Split-Path $lua -Parent))
+   [IO.File]::WriteAllText($lua,'-- Managed NoNapp')
+  }
+  if($scenario -eq 'UntrackedProfile'){[IO.File]::WriteAllText($untrackedProfile,'# >>> NoNapp Shell Hooks v1 >>>')}
   $blocked=$false
-  try { Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks }
+  try { Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks -ProfilePaths $untrackedProfile }
   catch {
    if($_.Exception.Message -notmatch 'Active managed shell hooks found'){throw}
    $blocked=$true
@@ -56,6 +65,9 @@ try {
   Write-Host "[PASS] $scenario managed hooks block uninstall before Agent stop."
   Remove-Item -LiteralPath $profile -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $clink -Force -ErrorAction SilentlyContinue
+  foreach($evidence in @($persistent,$lua,$untrackedProfile)){
+   if([IO.File]::Exists($evidence)){[IO.File]::Delete($evidence)}
+  }
  }
  Assert-NoNappUninstallHookReadiness -HookStateRoot $hooks
  Write-Host 'PASS: isolated uninstall preflight blocks active hooks and preserves files/state.'
