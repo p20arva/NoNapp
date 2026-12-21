@@ -23,7 +23,6 @@ $didMutate = $false
 $hadAgent = [IO.File]::Exists($agent)
 $hadCli = [IO.File]::Exists($cli)
 $hadInstallDirectory = [IO.Directory]::Exists($installDir)
-$oldRun = $null
 $hadRun = $false
 
 function Test-Running {
@@ -56,7 +55,6 @@ try {
         $existingRun = Get-ItemProperty -LiteralPath $runRegPath
         if ($existingRun.PSObject.Properties.Name -contains 'NoNapp') {
             $hadRun = $true
-            $oldRun = [string]$existingRun.NoNapp
         }
     }
     if (-not $hadAgent -and -not $hadCli -and $hadRun) {

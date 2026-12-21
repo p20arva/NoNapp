@@ -109,7 +109,10 @@ function Invoke-NoNappUninstallTransaction {
             } catch { $errors.Add("Restore running Agent: $($_.Exception.Message)") }
         }
         if ($errors.Count) { throw "Uninstall failed: $failure. ROLLBACK INCOMPLETE: $($errors -join '; '). Staging: $stage" }
-        if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage) }
+        if ([IO.Directory]::Exists($stage)) {
+            try { [IO.Directory]::Delete($stage) }
+            catch { Write-Warning "Rollback restored the installation. Could not clean up staging at $stage`: $($_.Exception.Message)" }
+        }
         throw "Uninstall failed: $failure. Rollback completed."
     }
 
