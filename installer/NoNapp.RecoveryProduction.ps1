@@ -77,6 +77,10 @@ function Invoke-NoNappProductionRecovery {
     # against a newly arriving compatible Agent, including older builds.
     # Acquire only after read-only admission; recheck while holding it.
     [void](Assert-NoNappProductionRecoveryReadiness @admission)
+    # PowerShell resolves these names in the caller scope. The transaction
+    # parameters StartAgent and StopAgent contain the wrappers themselves.
+    $productionStartAgent = $StartAgent
+    $productionStopAgent = $StopAgent
     $state=[pscustomobject]@{Lease=$null}
     try {
         $state.Lease=Enter-NoNappRecoveryAgentLease -MutexName $AgentLeaseName
@@ -111,7 +115,7 @@ function Invoke-NoNappProductionRecovery {
                 Exit-NoNappRecoveryAgentLease -Lease $state.Lease
             }
             try {
-                & $StartAgent $exe
+                & $productionStartAgent $exe
             } catch {
                 $original=$_
                 # If startup threw or the process is still STOPPED, attempt
@@ -129,7 +133,7 @@ function Invoke-NoNappProductionRecovery {
         }
         $guardedStop={
             param([string]$exe)
-            & $StopAgent $exe
+            & $productionStopAgent $exe
             & $ensureStoppedLease
         }
         $apply=@{

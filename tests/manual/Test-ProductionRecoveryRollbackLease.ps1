@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 
 # Entirely disposable installation, metadata, mutex, startup and process callbacks.
 # The live installed NoNapp Agent and real HKCU Run are never accessed.
-foreach($mode in @('Silent','Throw','Contended')){
+foreach($mode in @('Silent','Throw','StartedThenThrow','Contended')){
  $root=Join-Path $env:TEMP ('NoNapp-RollbackLease-'+[guid]::NewGuid().ToString('N'))
  $install=Join-Path $root 'install'
  $recovery=Join-Path $root 'recovery'
@@ -20,6 +20,7 @@ foreach($mode in @('Silent','Throw','Contended')){
   $script:runPresent=$false
   $script:runValue=''
   $script:runWrites=0
+  $script:stopCalls=0
   $script:rollbackWriteProtected=$false
   $script:expectedMutexName=$mutexName
   $script:failureMode=$mode
@@ -54,6 +55,10 @@ foreach($mode in @('Silent','Throw','Contended')){
   $start={
    param($exe)
    if($script:failureMode -eq 'Throw'){throw 'Injected restore start exception'}
+   if($script:failureMode -eq 'StartedThenThrow'){
+    $script:running=$true
+    throw 'Injected failure after Agent started'
+   }
    if($script:failureMode -eq 'Contended'){
     # A separate process was started before entering the recovery engine.
     # Trigger it here, after guardedStart releases the singleton mutex.
@@ -68,7 +73,7 @@ foreach($mode in @('Silent','Throw','Contended')){
    }
    # Silent and Contended deliberately return without starting the Agent.
   }
-  $stop={param($exe) $script:running=$false}
+  $stop={param($exe) $script:stopCalls++; $script:running=$false}
   $args=@{
    CheckpointId=$id;RecoveryRoot=$recovery;InstallDir=$install
    HookStateRoot=(Join-Path $root 'hooks');ReadRunEntry=$readRun
@@ -107,6 +112,10 @@ foreach($mode in @('Silent','Throw','Contended')){
   try {Invoke-NoNappProductionRecovery @args | Out-Null}
   catch {$failed=$true;$errorText=$_.Exception.Message}
   if(-not $failed){throw "$mode startup fault unexpectedly succeeded."}
+  $expectedStopCalls=if($mode -eq 'StartedThenThrow'){1}else{0}
+  if($script:running -or $script:stopCalls -ne $expectedStopCalls){
+   throw "$mode left unexpected Agent state or stop call count."
+  }
   if($mode -eq 'Contended'){
    if($errorText -notmatch 'ROLLBACK INCOMPLETE'){
     throw "Mutex contention did not report incomplete rollback: $errorText"
@@ -144,4 +153,4 @@ foreach($mode in @('Silent','Throw','Contended')){
   }
  }
 }
-Write-Host 'PASS: silent, thrown and contended startup fail closed with guarded rollback.'
+Write-Host 'PASS: silent, thrown, partial, and contended startup fail closed with guarded rollback.'
