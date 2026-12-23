@@ -35,19 +35,34 @@ Source: "Deploy-Package.ps1"; Flags: dontcopy
 Source: "{#PackageRoot}\support\*"; DestDir: "{app}\support"; Flags: recursesubdirs ignoreversion
 
 [Code]
+function SetProcessEnvironment(const Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
 function RunNoNappScript(const ScriptPath, Arguments: String): String;
 var
   ExitCode, I: Integer;
+  PreviousModulePath: String;
   Output: TExecOutput;
 begin
   Result := '';
-  if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
-    ScriptPath + '" ' + Arguments, ExtractFileDir(ScriptPath), SW_HIDE,
-    ewWaitUntilTerminated, ExitCode, Output) then
+  PreviousModulePath := GetEnv('PSModulePath');
+  // Setup can inherit PowerShell 7 module paths from the shell that launched it.
+  if not SetProcessEnvironment('PSModulePath', ExpandConstant('{sys}\WindowsPowerShell\v1.0\Modules')) then
   begin
-    Result := 'Could not start Windows PowerShell (' + IntToStr(ExitCode) + ').';
+    Result := 'Could not configure Windows PowerShell system modules.';
     Exit;
+  end;
+  try
+    if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+      ScriptPath + '" ' + Arguments, ExtractFileDir(ScriptPath), SW_HIDE,
+      ewWaitUntilTerminated, ExitCode, Output) then
+    begin
+      Result := 'Could not start Windows PowerShell (' + IntToStr(ExitCode) + ').';
+      Exit;
+    end;
+  finally
+    SetProcessEnvironment('PSModulePath', PreviousModulePath);
   end;
   for I := 0 to GetArrayLength(Output.StdOut) - 1 do
     Log(Output.StdOut[I]);
