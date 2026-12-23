@@ -6,9 +6,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../..');
-const files = fs.readdirSync(path.join(root, '.github/workflows')).filter(f => /\.ya?ml$/.test(f));
-assert.equal(files.length, 1, 'Audit new workflows explicitly when adding them');
-const text = fs.readFileSync(path.join(root, '.github/workflows', files[0]), 'utf8').replace(/\r\n/g, '\n');
+const workflows = path.join(root, '.github/workflows');
+const files = fs.readdirSync(workflows).filter(f => /\.ya?ml$/.test(f));
+assert.deepEqual(files.sort(), ['build.yml', 'windows-installer.yml'], 'Audit new workflows explicitly when adding them');
+const installer = fs.readFileSync(path.join(workflows, 'windows-installer.yml'), 'utf8').replace(/\r\n/g, '\n');
+assert.match(installer, /permissions:\n  contents: read/);
+assert.doesNotMatch(installer, /^\s*(pull_request_target|contents: write)/m);
+assert.match(installer, /smoke:\n[^\n]*\n    needs: build\n    runs-on: windows-2025/);
+const text = fs.readFileSync(path.join(workflows, 'build.yml'), 'utf8').replace(/\r\n/g, '\n');
 const isAnime = text.startsWith('name: AnimeFlix CI\n');
 const jobBlocks = [...text.slice(text.indexOf('\njobs:\n')).matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|$(?![\s\S]))/gm)];
 assert.equal(jobBlocks.length, isAnime ? 5 : 2);
