@@ -55,7 +55,7 @@ function Assert-Installed([bool]$ExpectStartup) {
     }
     $active = @(Get-Process -Name 'NoNapp.Agent')
     if ($active.Count -ne 1 -or $active[0].Path -ine $agent) { throw 'Expected one Agent from the per-user install folder.' }
-    $value = Get-ItemPropertyValue -LiteralPath $runKey -Name NoNapp -ErrorAction SilentlyContinue
+    $value = (Get-Item -LiteralPath $runKey).GetValue('NoNapp', $null, 'DoNotExpandEnvironmentNames')
     if ($ExpectStartup) {
         if ($value -cne ('"' + $agent + '"') -or 'Login auto-start: CONFIGURED' -notin $commands) { throw 'The login startup option was not set.' }
     } elseif ($null -ne $value -or 'Login auto-start: NOT CONFIGURED' -notin $commands) { throw 'The login startup opt-out was not respected.' }
