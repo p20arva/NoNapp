@@ -6,6 +6,16 @@ NoNapp is an **experimental** Windows utility to prevent inactivity-triggered sy
 
 > **Current stage:** experimental Windows preview. The Windows power-request Agent, per-user login startup, installer, process watcher, and opt-in PowerShell and CMD integration are in `main`. Windows 11 testing covered Windows PowerShell 5.1, PowerShell 7.6.9, and CMD with Clink 1.9.35.
 
+## Install on Windows
+
+Download `NoNapp-<version>-windows-x64-setup.exe` from [GitHub Releases](https://github.com/p20arva/NoNapp/releases). The installer includes the runtime and installs for the current user. Select whether the Agent should start at Windows sign-in. The Agent starts once after installation. Remove NoNapp through **Settings → Apps → Installed apps**.
+
+This preview targets x64 Windows. Shell hooks are opt-in. Before upgrading or uninstalling, finish protected work and disable any managed hooks. The setup executable is unsigned. The release includes `SHA256SUMS.txt` for download verification.
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\NoNapp\NoNapp.Cli.exe" doctor
+```
+
 ## Quick start for developers
 
 Prerequisite: Windows 10/11 and [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
@@ -24,19 +34,19 @@ For Windows manual verification see the [PoC testing instructions](docs/POC-TEST
 
 ## Experimental persistent shell integration
 
-**Developer/tester setup, not a public one-click release.** The installed Agent and CLI must first be upgraded together to feature-compatible binaries using the recovery-aware installer and its readiness checks. Do not overwrite binaries while jobs are active. See the [shell hook testing and rollout log](docs/SHELL-HOOKS-POC.md) before enabling anything.
+Install the Agent and CLI before enabling the hooks. See the [shell hook testing and rollout log](docs/SHELL-HOOKS-POC.md) for tested behavior.
 
-Clink is a separate dependency for CMD integration. From a Windows PowerShell 5.1 or PowerShell 7 console in the repository directory, after the correct Agent/CLI installation and Clink verification, the opt-in manager supports:
+Clink is a separate dependency for CMD integration. Run the following in Windows PowerShell 5.1 or PowerShell 7. When working from source, substitute `./installer/Manage-NoNappPersistentHooks.ps1` for the installed manager.
 
 ```powershell
-# Read-only: inspect managed PowerShell and CMD/Clink integration.
-.\installer\Manage-NoNappPersistentHooks.ps1 -Action Status
+$manager = "$env:LOCALAPPDATA\Programs\NoNapp\support\installer\Manage-NoNappPersistentHooks.ps1"
+& $manager -Action Status
 
 # Opt in for NEW PowerShell/CMD ConsoleHost sessions.
-.\installer\Manage-NoNappPersistentHooks.ps1 -Action Enable -ClinkExe 'C:\Program Files (x86)\clink\clink_x64.exe'
+& $manager -Action Enable -ClinkExe 'C:\Program Files (x86)\clink\clink_x64.exe'
 
 # Remove only the managed PowerShell profile blocks and Clink scripts.
-.\installer\Manage-NoNappPersistentHooks.ps1 -Action Disable
+& $manager -Action Disable
 ```
 
 The `-ClinkExe` example is installation-specific: use an **existing executable in the matching Clink installation directory**. Existing CMD AutoRun commands are accepted only if they match a recognized standalone Clink launcher for that same installation; arbitrary or combined commands are rejected instead of overwritten. PowerShell profile backups and manager journals are kept for safer reversibility. Restart shells to test the newly enabled or disabled hooks. Disable managed hooks **before** any NoNapp upgrade or uninstall.

@@ -1,0 +1,84 @@
+name: Windows installer
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-installer.yml'
+      - 'installer/**'
+      - 'integrations/**'
+      - 'src/**'
+      - 'tests/manual/Test-WindowsInstaller.ps1'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installer version (major.minor.patch)
+        required: true
+        default: '0.1.0'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_VERSION: ${{ inputs.version || '0.1.0' }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install pinned Inno Setup compiler
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
+          if ((Get-FileHash -LiteralPath $setup).Hash -ine 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup compiler checksum mismatch.'
+          }
+          $compilerDirectory = Join-Path $env:RUNNER_TEMP 'NoNapp Inno Setup'
+          $flags = '/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /DIR="' + $compilerDirectory + '"'
+          $process = Start-Process -FilePath $setup -ArgumentList $flags -WindowStyle Hidden -PassThru -Wait
+          $compiler = Join-Path $compilerDirectory 'ISCC.exe'
+          if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler installation failed.' }
+          "INNO_COMPILER=$compiler" >> $env:GITHUB_ENV
+      - name: Compile the offline setup executable
+        shell: pwsh
+        run: .\installer\Build-WindowsInstaller.ps1 -Version $env:RELEASE_VERSION -InnoCompiler $env:INNO_COMPILER
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoNapp-Windows-x64-installer
+          path: |
+            artifacts/windows-installer/NoNapp-*-windows-x64-setup.exe
+            artifacts/windows-installer/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    name: Clean Windows installer lifecycle
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoNapp-Windows-x64-installer
+          path: artifacts/installer-under-test
+      - name: Verify the exact installer artifact without the SDK on PATH
+        shell: pwsh
+        run: |
+          $setup = "artifacts/installer-under-test/NoNapp-$env:RELEASE_VERSION-windows-x64-setup.exe"
+          .\tests\manual\Test-WindowsInstaller.ps1 -SetupPath $setup -Version $env:RELEASE_VERSION -LogDirectory artifacts/installer-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NoNapp-Windows-installer-test-results
+          path: artifacts/installer-test

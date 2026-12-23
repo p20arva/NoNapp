@@ -1,8 +1,14 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipAutoStart, [switch]$ValidateOnly)
+param(
+    [switch]$SkipAutoStart,
+    [switch]$ValidateOnly,
+    [string]$PrebuiltDirectory,
+    [ValidateSet('Preserve','Enabled','Disabled')][string]$LoginStartup='Preserve'
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NoNapp.LoginStartup.ps1')
+. (Join-Path $PSScriptRoot 'NoNapp.UninstallReadiness.ps1')
 
 # Build both self-contained binaries BEFORE touching a running installation.
 # If deployment fails, restore the previous binaries, login entry and agent state.
@@ -18,39 +24,20 @@ $publishCli = Join-Path $stage 'cli'
 $backup = Join-Path $stage 'backup'
 $newAgent = Join-Path $publishAgent 'NoNapp.Agent.exe'
 $newCli = Join-Path $publishCli 'NoNapp.Cli.exe'
-$wasRunning = $false
-$didMutate = $false
 $hadAgent = [IO.File]::Exists($agent)
 $hadCli = [IO.File]::Exists($cli)
-$hadInstallDirectory = [IO.Directory]::Exists($installDir)
 $hadRun = $false
 
 function Test-Running {
     return @(Get-Process -Name 'NoNapp.Agent' -ErrorAction SilentlyContinue).Count -gt 0
 }
-function Invoke-Cli([string]$exe, [string]$command) {
-    & $exe $command | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "NoNapp CLI $command failed: exit $LASTEXITCODE" }
-}
-function Restore-File([string]$name, [bool]$existed) {
-    $dest = Join-Path $installDir $name
-    if ($existed) {
-        $src = Join-Path $backup $name
-        if (-not [IO.File]::Exists($src)) { throw "Rollback backup missing: $src" }
-        Copy-Item -LiteralPath $src -Destination $dest -Force
-    } elseif ([IO.File]::Exists($dest)) {
-        Remove-Item -LiteralPath $dest -Force
-    }
-}
-
 try {
     $shellState = Join-Path $env:LOCALAPPDATA 'NoNapp\ShellHooks'
-    if ((Test-Path -LiteralPath $shellState) -and (
-        @(Get-ChildItem -LiteralPath $shellState -Filter 'profile-*.json' -File -ErrorAction Stop).Count -gt 0 -or
-        [IO.File]::Exists((Join-Path $shellState 'Clink\clink-managed.json'))
-    )) {
-        throw 'Managed shell hooks are enabled. Disable them explicitly before updating Agent/CLI.'
+    $documents=[Environment]::GetFolderPath([Environment+SpecialFolder]::MyDocuments)
+    $profilePaths=@('PowerShell','WindowsPowerShell') | ForEach-Object {
+        Join-Path (Join-Path $documents $_) 'Microsoft.PowerShell_profile.ps1'
     }
+    Assert-NoNappUninstallHookReadiness -HookStateRoot $shellState -ProfilePaths $profilePaths
     if (Test-Path -LiteralPath $runRegPath) {
         $existingRun = Get-ItemProperty -LiteralPath $runRegPath
         if ($existingRun.PSObject.Properties.Name -contains 'NoNapp') {
@@ -60,20 +47,22 @@ try {
     if (-not $hadAgent -and -not $hadCli -and $hadRun) {
         throw 'A NoNapp startup entry already exists without an installed Agent or CLI. Installation blocked.'
     }
-    if ($hadCli) {
-        $status = (& $cli status | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0) { throw 'Installed NoNapp CLI status failed; no changes made.' }
-        $wasRunning = ($status -eq 'Agent: RUNNING')
-    } elseif (Test-Running) {
+    if (-not $hadCli -and (Test-Running)) {
         throw 'An agent is running without an installed CLI; refusing installation.'
     }
-    New-Item -ItemType Directory -Path $publishAgent, $publishCli, $backup -Force | Out-Null
-    dotnet publish (Join-Path $repoRoot 'src\NoNapp.Agent\NoNapp.Agent.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishAgent
-    if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($newAgent)) { throw 'Agent publish failed. Previous installation unchanged.' }
-    dotnet publish (Join-Path $repoRoot 'src\NoNapp.Cli\NoNapp.Cli.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishCli
-    if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($newCli)) { throw 'CLI publish failed. Previous installation unchanged.' }
+    if ($PrebuiltDirectory) {
+        $newAgent = Join-Path $PrebuiltDirectory 'NoNapp.Agent.exe'
+        $newCli = Join-Path $PrebuiltDirectory 'NoNapp.Cli.exe'
+        if (-not [IO.File]::Exists($newAgent) -or -not [IO.File]::Exists($newCli)) { throw 'The packaged Agent or CLI is missing.' }
+    } else {
+        New-Item -ItemType Directory -Path $publishAgent, $publishCli -Force | Out-Null
+        dotnet publish (Join-Path $repoRoot 'src\NoNapp.Agent\NoNapp.Agent.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishAgent
+        if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($newAgent)) { throw 'Agent publish failed. Previous installation unchanged.' }
+        dotnet publish (Join-Path $repoRoot 'src\NoNapp.Cli\NoNapp.Cli.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishCli
+        if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($newCli)) { throw 'CLI publish failed. Previous installation unchanged.' }
+    }
     if ($ValidateOnly) {
-        Write-Host 'PASS: both self-contained executables published to temporary staging.'
+        Write-Host 'PASS: both self-contained executables are available for installation.'
         Write-Host 'Installed binaries, agent state, login startup and shell hooks were not modified.'
         return
     }
@@ -136,7 +125,7 @@ try {
         param([string]$cliPath)
         # CLI can launch a child inheriting handles; invoke start as a detached
         # process, then poll independently through IsRunning.
-        $started=Start-Process -FilePath $cliPath -ArgumentList 'start' -WorkingDirectory (Split-Path -Parent $cliPath) -PassThru
+        $started=Start-Process -FilePath $cliPath -ArgumentList 'start' -WorkingDirectory (Split-Path -Parent $cliPath) -WindowStyle Hidden -PassThru
         if ($null -eq $started) { throw 'CLI start failed to launch.' }
         try {
             $ready=$false
@@ -158,7 +147,8 @@ try {
         StartAgent=$startAgent
         ReadRunEntry=$readRun
         WriteRunEntry=$writeRun
-        ConfigureRun=((-not $SkipAutoStart) -and ((-not $hadAgent -and -not $hadCli) -or $hadRun))
+        ConfigureRun=($LoginStartup -ne 'Preserve' -or ((-not $SkipAutoStart) -and ((-not $hadAgent -and -not $hadCli) -or $hadRun)))
+        RunEntryPresent=($LoginStartup -ne 'Disabled')
         NewRunValue=('"' + $agent + '"')
     }
     # Create a durable recovery point before modifying the installed binaries.
